@@ -49,10 +49,6 @@ secrets.properties
 google-services.json
 client_secret*.json
 
-# ---------------------------------------------------------------- AI assistant tooling (kept locally)
-.claude/
+# ---------------------------------------------------------------- Local-only assistant settings
+.claude/settings.local.json
 CLAUDE.md
-
-# ---------------------------------------------------------------- Internal QA reports (keep the device checklist)
-docs/qa/*
-!docs/qa/device-checklist.md
