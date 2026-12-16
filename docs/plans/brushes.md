@@ -54,7 +54,7 @@ media wait for the GPU renderer rather than shipping slow.
 - **Existing drawings:** unaffected. Strokes are baked into layer pixels, and the old brushes stay
   as presets.
 
-## Tests (per CLAUDE.md, every behaviour change)
+## Tests (every behaviour change)
 Domain: spacing, flow accumulation, dynamics curves, taper, deterministic jitter.
 Robolectric pixel tests: build-up from repeated passes, grain fixed to the canvas, taper widths,
 eraser presets. Device: latency vs Samsung Notes stays a pass, and a feel check per preset set.

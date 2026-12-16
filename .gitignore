@@ -1,18 +1,58 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
-.DS_Store
-# Build output of every module (app, core/*, feature/*).
+# ---------------------------------------------------------------- Build output
 build/
 /captures/
 .externalNativeBuild/
 .cxx/
 *.apk
 *.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+/release/
+/debug/
+
+# ---------------------------------------------------------------- Gradle and Kotlin caches
+.gradle/
+.kotlin/
+/local.properties
+
+# ---------------------------------------------------------------- IDEs and editors
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+*.swp
+*~
+
+# ---------------------------------------------------------------- OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------- Logs, dumps, profiling
+*.log
+*.hprof
+*.trace
+/heapdumps/
+
+# ---------------------------------------------------------------- Secrets and signing (never commit)
 *.keystore
 *.jks
-.claude/settings.local.json
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+google-services.json
+client_secret*.json
 
-# Kotlin compiler caches
-.kotlin/
+# ---------------------------------------------------------------- AI assistant tooling (kept locally)
+.claude/
+CLAUDE.md
+
+# ---------------------------------------------------------------- Internal QA reports (keep the device checklist)
+docs/qa/*
+!docs/qa/device-checklist.md

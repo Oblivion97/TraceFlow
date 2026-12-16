@@ -1,7 +1,7 @@
 # TraceFlow architecture
 
-The full design doc (vision, feature matrix, roadmap diagrams) lives in the project's Claude doc
-"TraceFlow — architecture and roadmap". This file is the in-repo summary agents work from.
+How TraceFlow is put together: modules, data model, rendering and save pipelines, and the rules every
+change follows. The roadmap is in `docs/TASKS.md`.
 
 ## Modules
 ```

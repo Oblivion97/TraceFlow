@@ -1,7 +1,7 @@
 # TraceFlow tasks
 
-Run a task with `/build <id>` in Claude Code. A task is done when its acceptance criteria (AC) pass,
-`./gradlew check` is green and the tester reports PASS. Tick the box when done.
+A task is done when its acceptance criteria (AC) pass, `./gradlew check` is green, it has a change note in
+`docs/changelog/` and it has been verified independently. Tick the box when done.
 
 ## Phase 1 — Core canvas and reference layer
 Gate: trace a photo on the S26 Ultra and export the art without the photo; no crash in 30 minutes of drawing.
