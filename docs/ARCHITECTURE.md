@@ -50,6 +50,16 @@ layer with `LIGHTEN` (a per-pixel max), and a colour-matrix filter on that layer
 colour's alpha. Graded strokes go to the overlay as whole frames, not deltas. Hold-to-snap shapes skip
 taper, speed and tilt.
 
+Tips and grain (B-03): `BrushSettings.tip` (`BrushTip`: hard/soft round, pencil, charcoal, chalk, bristle,
+flat), `grain` (`PaperGrain`) and `jitter` (`BrushJitter`) are all null by default, which is the classic
+brush, pixel for pixel. Tip images and the grain tile are procedural (`TipShapes`, `PaperTexture`, pure) and
+turned into shared ALPHA_8 bitmaps by `TipBitmaps` (lazy, ≤ 256 px, one per size bucket, lock free, drawn
+from the main and overlay threads). Jitter is `JitterMath`: a pure function of the stroke's seed (its first
+point) and the stamp's index, baked into each `Dab` (`x`, `y`, `r`, `spin`), so redraw, live preview and
+commit agree. Grain is a stroke-level mask: after the stroke is drawn into its opacity layer, `GrainCutter`
+draws the tile with DST_OUT through a repeating `BitmapShader` in canvas coordinates, so the grain is fixed
+to the paper under any view matrix. Grained strokes go to the overlay as whole frames (`LiveInfo.textured`).
+
 ## Transforms (P1-03)
 `Editor.beginTransform(id)` opens a `TransformSession` (source bitmap + start/current `LayerTransform`).
 While open, `composite` draws the source through the live matrix and `TransformController` turns touches

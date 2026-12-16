@@ -551,8 +551,9 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         overlayToken++
         val info = ed.liveInfo
         // Opaque strokes are drawn piece by piece; translucent ones need whole-stroke redraws.
-        // A graded (pressure → opacity) line needs the whole stroke in one layer for its strongest ink to win.
-        deltas.reset(incremental = info != null && info.alpha >= OPAQUE && !info.graded)
+        // A graded (pressure → opacity) line needs the whole stroke in one layer for its strongest ink to win,
+        // and paper grain (B-03) masks the whole stroke once.
+        deltas.reset(incremental = info != null && info.alpha >= OPAQUE && !info.wholeFrames)
         // Deliver pen samples as they arrive instead of batched per frame (API 30+).
         if (pen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestUnbufferedDispatch(e)
         pushOverlay(ed, predict = false)

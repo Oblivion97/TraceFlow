@@ -383,10 +383,19 @@ class Editor(
         if (!layer.props.visible) return "Layer is hidden"
         if (layer.props.locked) return "Layer is locked"
         val eraser = forceEraser || brush.kind == BrushKind.ERASER
-        // The side-button eraser always erases fully: the current brush's opacity, flow and dynamics don't apply.
+        // The side-button eraser always erases fully: the current brush's opacity, flow, dynamics, tip, grain
+        // and jitter don't apply.
         val effective =
             if (forceEraser) {
-                brush.copy(kind = BrushKind.ERASER, opacity = 1f, flow = 1f, dynamics = null)
+                brush.copy(
+                    kind = BrushKind.ERASER,
+                    opacity = 1f,
+                    flow = 1f,
+                    dynamics = null,
+                    tip = null,
+                    grain = null,
+                    jitter = null,
+                )
             } else {
                 brush
             }
@@ -602,13 +611,21 @@ class Editor(
          * whole stroke in one layer, so the overlay must send whole frames rather than deltas.
          */
         val graded: Boolean = false,
-    )
+        /**
+         * Paper grain (B-03) masks the whole stroke at once; piece-by-piece deltas would mask overlaps twice,
+         * so the overlay must send whole frames.
+         */
+        val textured: Boolean = false,
+    ) {
+        /** The overlay must redraw the whole stroke each frame rather than add deltas. */
+        val wholeFrames: Boolean get() = graded || textured
+    }
 
     val liveInfo: LiveInfo?
         get() {
             val s = liveStroke ?: return null
             val alpha = (s.strokeAlpha * s.layer.props.opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
-            return LiveInfo(s.segs.size, s.dabs.size, s.generation, alpha, s.graded)
+            return LiveInfo(s.segs.size, s.dabs.size, s.generation, alpha, s.graded, s.grain != null)
         }
 
     /**

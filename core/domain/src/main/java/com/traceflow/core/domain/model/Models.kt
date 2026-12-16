@@ -54,9 +54,21 @@ data class BrushSettings(
      * ([BrushDynamics.forKind]), so switching brushes with `copy(kind = …)` never carries another brush's feel.
      */
     val dynamics: BrushDynamics? = null,
+    /**
+     * Stamp shape (B-03). Null = the classic look of [kind] (round lines and stamps, exactly as before).
+     * The airbrush keeps its own soft dabs whatever the tip.
+     */
+    val tip: BrushTip? = null,
+    /** Canvas-fixed paper grain (B-03); null = none. */
+    val grain: PaperGrain? = null,
+    /** Per-stamp variation (B-03); null = the [tip]'s own jitter (none without a tip). */
+    val jitter: BrushJitter? = null,
 ) {
     /** The dynamics this brush actually uses. */
     val effectiveDynamics: BrushDynamics get() = dynamics ?: BrushDynamics.forKind(kind)
+
+    /** The jitter this brush actually uses. */
+    val effectiveJitter: BrushJitter get() = jitter ?: tip?.jitter ?: BrushJitter.NONE
 }
 
 /** One sampled input point in canvas coordinates. */

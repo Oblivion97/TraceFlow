@@ -10,14 +10,14 @@ A task is done when its acceptance criteria (AC) pass, `./gradlew check` is gree
 | Phase 1 — Core canvas and reference layer | 11 / 11 | — | ✅ Complete |
 | Phase 2 — Pen feel and ergonomics | 8 / 8 | — | ✅ Complete |
 | UI-01 — Liquid Glass interface | 1 / 1 | owner device checks | ✅ Tester PASS |
-| Phase 2B — Brushes | 2 / 11 | B-03 … B-11 | 🔨 In progress — B-01, B-02 ✅; B-03 next |
+| Phase 2B — Brushes | 3 / 11 | B-04 … B-11 | 🔨 In progress — B-01…B-03 ✅; B-04 next |
 | Phase 3 — Pro tools | 0 / 11 | all | ⏳ Not started |
 | Phase 4 — Advanced media and formats | 0 / 7 | all | ⏳ Not started |
 | Phase 5 — Google Drive sync | 0 / 5 | all | ⏳ Not started |
 | Phase 5B — Brainstorming panel (live share to a browser) | 0 / 6 | all | ⏳ Not started |
 | Phase 6 — On-device AI (optional) | 0 / 5 | all | ⏳ Not started (last) |
 
-**Next up:** owner device checks for B-02 → **B-03 Tips and paper grain** (`/build B-03`).
+**Next up:** owner device checks for B-02/B-03 → **B-04 Sketching and inking sets** (`/build B-04`).
 
 ### Owner items
 - [x] Commit and push the uncommitted work (Liquid Glass UI-01, B-01 Flow) — pushed in `d9d9afc`.
@@ -32,6 +32,8 @@ A task is done when its acceptance criteria (AC) pass, `./gradlew check` is gree
   erases fully; no stutter on long thin scribbles; a resting pen's dot doesn't darken too fast.
 - [ ] **B-02** (`docs/qa/B-02.md`, D1–D9 + checklist 1–3, 6, 10, 11, 17, 18, 20, 22): hard pencil stays dark
   under a light pass; light pencil paler; Pen flick thinner; tilt (if the S Pen reports it); latency as B-01.
+- [ ] **B-03** (`docs/qa/B-03.md`): no visible change expected yet (no brush uses a tip); checklist 2, 3, 6, 7, 10,
+  11, 14, 17, 18, 22 confirm nothing changed. Tip/grain look and lag (O1) checked with the B-04 presets.
 - [ ] **UI-01** (`docs/qa/UI-01.md`): S Pen side-button click while hovering opens quick tools on One UI
   (Air command may intercept it); the glass light doesn't shimmer from hand tremor; TalkBack pass
   (`./gradlew :app:connectedDebugAndroidTest`).
@@ -120,8 +122,12 @@ matches Samsung Notes on the S26 Ultra.
   *Built 2026-12-17 (`docs/changelog/B-02.md`). Tester **PASS** round 2 (`docs/qa/B-02.md`): 533 JVM + 21 device
   tests green; 1 bug fixed (light pass inside a pencil stroke lightened dark ink). Taper built but off until B-04.
   Owner device checks D1–D9 listed under Status.*
-- [ ] **B-03 Tips and paper grain** ← next — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
-- [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
+- [x] **B-03 Tips and paper grain** — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
+  *Built 2026-12-17 (`docs/changelog/B-03.md`). Tester **PASS** round 2 (`docs/qa/B-03.md`): 583 JVM + 47 device
+  tests green; 1 bug fixed (stray first stamp on flat/bristle). Seeded jitter included. No brush uses a tip yet.
+  **Before B-04 ships presets:** O1 — grained strokes redraw the whole stroke every overlay frame (5–9× a classic
+  pencil on long strokes); measure on the device and optimise (cached stamp layer / larger textured step).*
+- [ ] **B-04 Sketching and inking sets** ← next — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
   technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.
   Taper (built in B-02, off on every brush) is switched on per preset here — owner decision 2026-12-17:
   brush pen, G-pen, inkers and calligraphy taper; the Classic Pen/Pencil/Marker stay untapered.

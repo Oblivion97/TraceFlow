@@ -1,21 +1,30 @@
 package com.traceflow.core.engine
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import com.traceflow.core.domain.DynamicsMath
 import com.traceflow.core.domain.FlowMath
+import com.traceflow.core.domain.JitterMath
 import com.traceflow.core.domain.model.BrushDynamics
+import com.traceflow.core.domain.model.BrushJitter
 import com.traceflow.core.domain.model.BrushKind
 import com.traceflow.core.domain.model.BrushSettings
+import com.traceflow.core.domain.model.BrushTip
+import com.traceflow.core.domain.model.PaperGrain
 import com.traceflow.core.domain.model.StrokePoint
+import com.traceflow.core.domain.model.TipRotation
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -39,6 +48,8 @@ class Seg(
 /**
  * A round stamp: soft (airbrush) or hard (flow strokes, B-01). [base] is the radius before taper and
  * [pos] the distance along the stroke. [aspect] < 1 flattens it across [angle] (degrees) for a tilted pen.
+ * With a tip image (B-03) the image is turned by [angle], flattened by [aspect], and spun by [spin] degrees
+ * of seeded jitter inside that outline.
  */
 class Dab(
     val x: Float,
@@ -50,6 +61,7 @@ class Dab(
     val pos: Float = 0f,
     val aspect: Float = 1f,
     val angle: Float = 0f,
+    val spin: Float = 0f,
 )
 
 private const val OPAQUE_ALPHA = 255
@@ -68,8 +80,44 @@ class LiveStroke(val layer: Layer, val brush: BrushSettings, val eraser: Boolean
     /** Pressure, speed, taper and tilt response, resolved once per stroke (B-02). */
     val dynamics: BrushDynamics = brush.effectiveDynamics
 
-    /** Painted as hard stamps (low flow, or a pressure → flow curve) rather than solid segments. */
-    val stamped: Boolean = FlowMath.usesStamps(brush.kind, brush.flow, dynamics)
+    /** Stamp shape (B-03); null = the classic round. The airbrush keeps its own soft dabs. */
+    val tip: BrushTip? = brush.tip?.takeIf { brush.kind != BrushKind.AIRBRUSH }
+
+    /** The tip drawn as an image; null for the classic round (drawn as circles, exactly as before). */
+    val tipImage: BrushTip? = tip?.takeUnless { it.isRound }
+
+    /** Seeded per-stamp variation (B-03). */
+    val jitter: BrushJitter = if (brush.kind == BrushKind.AIRBRUSH) BrushJitter.NONE else brush.effectiveJitter
+
+    /** Step between stamps as a fraction of their diameter. */
+    val spacing: Float = tip?.spacing ?: FlowMath.SPACING
+
+    /** Canvas-fixed paper grain (B-03), applied to the whole stroke as a mask. */
+    val grain: PaperGrain? = brush.grain?.takeIf { it.strength > 0f && it.scale > 0f }
+
+    /** Painted as hard stamps (low flow, a pressure → flow curve, a tip or jitter) rather than solid segments. */
+    val stamped: Boolean = FlowMath.usesStamps(brush.kind, brush.flow, dynamics, tip, jitter)
+
+    /** Jitter seed, from the first point: the same input always gives the same stamps. */
+    internal var seed = 0L
+
+    /** Flat and bristle tips: turned to the pen's lean or to the direction of travel. */
+    val turned: Boolean = tip?.rotation == TipRotation.PEN
+
+    /**
+     * Turned tips follow the pen's lean rather than the direction of travel. Set once the pen reports a lean
+     * (at the start or later in the stroke) and kept for the rest of it, so the tip never flips back and forth.
+     */
+    internal var penAngle = false
+
+    /**
+     * A turned tip's first stamp, held back until the direction of travel is known (QA B-03 bug 1): placed by
+     * the first movement, or at pen-up for a tap.
+     */
+    internal var firstPending = false
+
+    /** Direction of travel of the piece being stamped, radians. */
+    internal var heading = 0f
 
     /**
      * Solid segments carry their own pressure → opacity strength. Within the stroke the strongest ink
@@ -143,6 +191,9 @@ private const val MIN_WIDTH = 0.5f
 
 private const val RAD_TO_DEG = (180.0 / PI).toFloat()
 
+/** Tilt (radians) above which the S Pen's lean direction is trusted to turn flat and bristle tips. */
+private const val PEN_ANGLE_TILT = 0.2f
+
 /** Turns input points into stroke geometry and renders it. */
 class BrushEngine {
     private val linePaint =
@@ -151,8 +202,12 @@ class BrushEngine {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-    private val dabPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dabPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { style = Paint.Style.FILL }
     private val eraseMode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+
+    /** A grained eraser is drawn into its own layer first; this layer then erases. */
+    private val erasingLayer = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private val grainCutter = GrainCutter()
     private val maxMode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
     private val coverageLayer = Paint()
     private var coverageColor = 0
@@ -165,10 +220,21 @@ class BrushEngine {
     ) {
         stroke.last = p
         stroke.startPressure = p.pressure
+        stroke.seed = JitterMath.seed(p.x, p.y, p.pressure)
+        stroke.penAngle = stroke.turned && p.tilt > PEN_ANGLE_TILT
+        stroke.heading = 0f
+        stroke.firstPending = false
+        if (stroke.stamped && stroke.turned && !stroke.penAngle) {
+            // Which way to turn the first stamp isn't known yet; the first movement places it at this point
+            // (a carry of 0 puts a stamp at the segment's start), already facing the path.
+            stroke.firstPending = true
+            stroke.dabCarry = 0f
+            return
+        }
         if (stroke.stamped) {
             val d = addStamp(stroke, p.x, p.y, p.pressure, p.tilt, p.azimuth, stroke.travelled)
             // The first stamp is already down; the next one comes a full step later (not on top of it).
-            stroke.dabCarry = FlowMath.step(d)
+            stroke.dabCarry = FlowMath.step(d, stroke.spacing)
             return
         }
         when (stroke.brush.kind) {
@@ -235,6 +301,7 @@ class BrushEngine {
      * to add up to the flow amount.
      */
     fun finish(stroke: LiveStroke) {
+        placePendingFirst(stroke)
         applyTaper(stroke)
         if (!stroke.stamped) return
         val first = stroke.dabs.firstOrNull() ?: return
@@ -249,9 +316,17 @@ class BrushEngine {
         for (i in stroke.dabs.indices) {
             val d = stroke.dabs[i]
             if (d.alpha < alpha) {
-                stroke.dabs[i] = Dab(d.x, d.y, d.r, alpha, soft = false, d.base, d.pos, d.aspect, d.angle)
+                stroke.dabs[i] = Dab(d.x, d.y, d.r, alpha, soft = false, d.base, d.pos, d.aspect, d.angle, d.spin)
             }
         }
+    }
+
+    /** A tap with a turned tip never moved, so its one stamp is placed now, facing the default way. */
+    private fun placePendingFirst(stroke: LiveStroke) {
+        if (!stroke.firstPending) return
+        stroke.firstPending = false
+        val p = stroke.last ?: return
+        addStamp(stroke, p.x, p.y, stroke.startPressure, p.tilt, p.azimuth, stroke.travelled)
     }
 
     /**
@@ -288,7 +363,7 @@ class BrushEngine {
             // Hard stamps stay where they were placed, so a resized one overlaps fewer (or more) neighbours;
             // re-weight it so the pass still lays down the same tone, only narrower.
             val alpha = if (d.soft) d.alpha else FlowMath.resizedStampAlpha(d.alpha, d.r, r)
-            stroke.dabs[i] = Dab(d.x, d.y, r, alpha, d.soft, d.base, d.pos, d.aspect, d.angle)
+            stroke.dabs[i] = Dab(d.x, d.y, r, alpha, d.soft, d.base, d.pos, d.aspect, d.angle, d.spin)
             if (r > d.r) stroke.grow(d.x, d.y, if (d.soft) r * 1.6f + 2f else r + 2f)
         }
     }
@@ -309,6 +384,11 @@ class BrushEngine {
         to: StrokePoint,
         dist: Float,
     ) {
+        stroke.heading = atan2(to.y - from.y, to.x - from.x)
+        // Once the pen leans, a turned tip follows it for the rest of the stroke (QA B-03 O2).
+        if (stroke.turned && !stroke.penAngle && to.tilt > PEN_ANGLE_TILT) stroke.penAngle = true
+        // The held-back first stamp goes down at the segment's start (carry 0), facing this segment.
+        stroke.firstPending = false
         var t = stroke.dabCarry
         while (t <= dist) {
             val f = t / dist
@@ -323,13 +403,16 @@ class BrushEngine {
                     to.azimuth,
                     stroke.travelled + t,
                 )
-            t += FlowMath.step(d)
+            t += FlowMath.step(d, stroke.spacing)
         }
         // Carry the leftover distance so spacing stays even across input points.
         stroke.dabCarry = t - dist
     }
 
-    /** Adds one hard stamp and returns its diameter. */
+    /**
+     * Adds one hard stamp and returns its diameter before jitter (which sets the spacing, so jitter never
+     * bunches or spreads the stamps).
+     */
     private fun addStamp(
         stroke: LiveStroke,
         x: Float,
@@ -341,13 +424,29 @@ class BrushEngine {
     ): Float {
         val base = untapered(stroke, pressure, tilt)
         val d = tapered(stroke, base, pos)
-        val a = FlowMath.stampAlpha(stampTarget(stroke, pressure), d, FlowMath.step(d))
-        val aspect = if (stroke.shaped) 1f else DynamicsMath.tiltAspect(tilt, stroke.dynamics.tiltFlatten)
-        val angle = if (aspect < 1f) azimuth * RAD_TO_DEG else 0f
+        val a = FlowMath.stampAlpha(stampTarget(stroke, pressure), d, FlowMath.step(d, stroke.spacing))
+        // Turned tips (flat, bristle) get their direction from the pen or the path, not tilt flattening.
+        val turned = stroke.turned
+        val aspect =
+            if (stroke.shaped || turned) 1f else DynamicsMath.tiltAspect(tilt, stroke.dynamics.tiltFlatten)
+        val angle =
+            when {
+                turned -> (if (stroke.penAngle) azimuth else stroke.heading) * RAD_TO_DEG
+                aspect < 1f -> azimuth * RAD_TO_DEG
+                else -> 0f
+            }
         val alpha = (a * 255f).roundToInt().coerceIn(1, 255)
-        stroke.dabs +=
-            Dab(x, y, d / 2f, alpha, soft = false, base = base / 2f, pos = pos, aspect = aspect, angle = angle)
-        stroke.grow(x, y, d / 2f + 2f)
+        // Seeded jitter: a pure function of the stroke's seed and this stamp's index.
+        val j = stroke.jitter
+        val i = stroke.dabs.size
+        val seed = stroke.seed
+        val k = JitterMath.sizeFactor(seed, i, j.size)
+        val sx = x + JitterMath.offset(seed, i, JitterMath.X, j.position, d)
+        val sy = y + JitterMath.offset(seed, i, JitterMath.Y, j.position, d)
+        val spin = JitterMath.angleDegrees(seed, i, j.angle)
+        val r = d / 2f * k
+        stroke.dabs += Dab(sx, sy, r, alpha, false, base / 2f * k, pos, aspect, angle, spin)
+        stroke.grow(sx, sy, r + 2f)
         return d
     }
 
@@ -422,10 +521,35 @@ class BrushEngine {
     /**
      * Draws the stroke's geometry onto [canvas]. Non-eraser strokes are drawn opaque;
      * the caller wraps them in a saveLayerAlpha for opacity. Erasers use DST_OUT.
+     *
+     * Paper grain (B-03) masks the finished stroke, in canvas coordinates. Inside the caller's opacity layer
+     * there is only this stroke, so the mask touches nothing else. A grained eraser gets its own layer.
      */
     fun render(
         canvas: Canvas,
         s: LiveStroke,
+    ) {
+        val grain = s.grain
+        if (grain == null) {
+            drawShapes(canvas, s, erase = s.eraser)
+            return
+        }
+        if (!s.eraser) {
+            drawShapes(canvas, s, erase = false)
+            grainCutter.cut(canvas, s.dirty, grain)
+            return
+        }
+        val sc = canvas.saveLayer(s.dirty, erasingLayer)
+        drawShapes(canvas, s, erase = false)
+        grainCutter.cut(canvas, s.dirty, grain)
+        canvas.restoreToCount(sc)
+    }
+
+    /** The stroke's segments and stamps; [erase] draws them with DST_OUT. */
+    private fun drawShapes(
+        canvas: Canvas,
+        s: LiveStroke,
+        erase: Boolean,
     ) {
         val color = if (s.eraser) Color.BLACK else (s.brush.color or 0xFF000000.toInt())
         if (s.graded) {
@@ -442,7 +566,7 @@ class BrushEngine {
             return
         }
         linePaint.color = color
-        linePaint.xfermode = if (s.eraser) eraseMode else null
+        linePaint.xfermode = if (erase) eraseMode else null
         if (s.eraser) linePaint.alpha = s.strokeAlpha
         for (g in s.segs) {
             linePaint.strokeWidth = g.w
@@ -454,14 +578,18 @@ class BrushEngine {
         }
         if (s.dabs.isNotEmpty()) {
             dabPaint.color = color
-            dabPaint.xfermode = if (s.eraser) eraseMode else null
+            dabPaint.xfermode = if (erase) eraseMode else null
             // Erasers draw straight onto the layer (no opacity layer around them), so scale by opacity here.
             val scale = if (s.eraser) s.strokeAlpha / 255f else 1f
+            val tip = s.tipImage
             for (d in s.dabs) {
                 dabPaint.alpha = (d.alpha * scale).roundToInt().coerceIn(0, 255)
                 if (d.soft) {
                     dabPaint.maskFilter = blurFor(d.r)
                     canvas.drawCircle(d.x, d.y, d.r * 0.6f, dabPaint)
+                } else if (tip != null) {
+                    dabPaint.maskFilter = null
+                    canvas.drawTip(TipBitmaps.tip(tip, d.r * 2f), d.x, d.y, d.r, d.aspect, d.angle, d.spin, dabPaint)
                 } else {
                     dabPaint.maskFilter = null
                     canvas.drawStamp(d.x, d.y, d.r, d.aspect, d.angle, dabPaint, oval)
@@ -548,6 +676,67 @@ internal fun Canvas.drawStamp(
     restoreToCount(sc)
 }
 
+/** The unit square a tip image is drawn into, scaled to the stamp. Read only. */
+private val UNIT_SQUARE = RectF(-1f, -1f, 1f, 1f)
+
+/**
+ * A tip image stamp (B-03): turned by [angle] and flattened across it by [aspect] (the stamp's outline, as for
+ * [drawStamp]), with the image spun by [spin] degrees of jitter inside that outline. The paint's colour tints
+ * the ALPHA_8 image. Allocation free: it runs for every stamp.
+ */
+@Suppress("LongParameterList")
+internal fun Canvas.drawTip(
+    image: Bitmap,
+    x: Float,
+    y: Float,
+    r: Float,
+    aspect: Float,
+    angle: Float,
+    spin: Float,
+    paint: Paint,
+) {
+    val sc = save()
+    translate(x, y)
+    if (angle != 0f) rotate(angle)
+    scale(r, r * aspect)
+    if (spin != 0f) rotate(spin)
+    drawBitmap(image, null, UNIT_SQUARE, paint)
+    restoreToCount(sc)
+}
+
+/**
+ * Cuts the paper's valleys out of what was just drawn (B-03): DST_OUT through a repeating grain tile. The
+ * shader lives in the canvas's own coordinates, so the grain is fixed to the paper: the same spot on the
+ * drawing gets the same grain whichever stroke covers it, and it moves with the drawing when the view pans,
+ * zooms or rotates. One per thread (its paint and shader aren't shared).
+ */
+internal class GrainCutter {
+    // Filtered like the canvas view draws layers, so zoomed live ink shows the grain as the committed layer will.
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private var shader: BitmapShader? = null
+    private var scale = 1f
+    private val matrix = Matrix()
+
+    fun cut(
+        canvas: Canvas,
+        bounds: RectF,
+        grain: PaperGrain,
+    ) {
+        val sh =
+            shader ?: TipBitmaps.grainShader().also {
+                shader = it
+                paint.shader = it
+            }
+        if (grain.scale != scale) {
+            scale = grain.scale
+            matrix.setScale(scale, scale)
+            sh.setLocalMatrix(matrix)
+        }
+        paint.alpha = (grain.strength.coerceIn(0f, 1f) * 255f).roundToInt()
+        canvas.drawRect(bounds, paint)
+    }
+}
+
 /**
  * Thread-safe snapshot of a live stroke's geometry: plain arrays and its own paints, so it can be
  * drawn on the front-buffer render thread while the main thread keeps extending the real stroke.
@@ -555,29 +744,42 @@ internal fun Canvas.drawStamp(
 class LivePreview private constructor(
     /** x0, y0, x1, y1, width, alpha per segment. */
     private val segs: FloatArray,
-    /** x, y, radius, alpha, soft (1/0), aspect, angle per stamp. */
+    /** x, y, radius, alpha, soft (1/0), aspect, angle, spin per stamp. */
     private val dabs: FloatArray,
-    private val color: Int,
-    private val alpha: Int,
-    /** Segments carry their own alpha; the strongest wins (see [LiveStroke.graded]). */
-    private val graded: Boolean,
+    private val style: Style,
     val canvasWidth: Int,
     val canvasHeight: Int,
 ) {
+    /** How the stroke looks, apart from its geometry. */
+    internal class Style(
+        val color: Int,
+        val alpha: Int,
+        /** Segments carry their own alpha; the strongest wins (see [LiveStroke.graded]). */
+        val graded: Boolean,
+        /** Tip image for hard stamps (B-03); null = circles. */
+        val tip: BrushTip?,
+        /** Canvas-fixed grain over the whole stroke (B-03). */
+        val grain: PaperGrain?,
+    )
+
+    private val color = style.color
+    private val alpha = style.alpha
+
     private val line =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
             color = this@LivePreview.color
-            if (graded) xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+            if (this@LivePreview.style.graded) xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
         }
 
     /** Graded strokes: one layer that both tints the coverage and applies the stroke's opacity. */
     private val coverageLayer =
-        if (graded) Paint().also { it.colorFilter = coverageFilter(this.color, this.alpha) } else null
+        if (style.graded) Paint().also { it.colorFilter = coverageFilter(this.color, this.alpha) } else null
     private val layerBounds = RectF()
-    private val dab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@LivePreview.color }
+    private val grainBounds = RectF()
+    private val dab = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = this@LivePreview.color }
     private val oval = RectF()
 
     // Stroke bounds in canvas coordinates, padded by the widest segment or dab.
@@ -619,6 +821,20 @@ class LivePreview private constructor(
     }
 
     fun draw(canvas: Canvas) {
+        val grain = style.grain
+        if (grain == null) {
+            drawStroke(canvas)
+            return
+        }
+        // The whole stroke in its own layer, so the grain cuts only the stroke (as on commit).
+        grainBounds.set(boundsLeft, boundsTop, boundsRight, boundsBottom)
+        val sc = canvas.saveLayer(grainBounds, null)
+        drawStroke(canvas)
+        CUTTERS.get()?.cut(canvas, grainBounds, grain)
+        canvas.restoreToCount(sc)
+    }
+
+    private fun drawStroke(canvas: Canvas) {
         if (coverageLayer != null) {
             layerBounds.set(boundsLeft, boundsTop, boundsRight, boundsBottom)
             canvas.drawGraded(layerBounds, coverageLayer) {
@@ -656,26 +872,41 @@ class LivePreview private constructor(
             }
             i += SEG_FIELDS
         }
-        i = 0
+        drawDabs(canvas)
+        canvas.restoreToCount(sc)
+    }
+
+    private fun drawDabs(canvas: Canvas) {
+        val tip = style.tip
+        var i = 0
         while (i < dabs.size) {
             val r = dabs[i + 2]
             dab.alpha = dabs[i + 3].toInt()
             if (dabs[i + 4] > 0f) {
                 dab.maskFilter = BlurMaskFilter(max(1f, r * 0.6f), BlurMaskFilter.Blur.NORMAL)
                 canvas.drawCircle(dabs[i], dabs[i + 1], r * 0.6f, dab)
+            } else if (tip != null) {
+                dab.maskFilter = null
+                val image = TipBitmaps.tip(tip, r * 2f)
+                canvas.drawTip(image, dabs[i], dabs[i + 1], r, dabs[i + 5], dabs[i + 6], dabs[i + 7], dab)
             } else {
                 dab.maskFilter = null
                 canvas.drawStamp(dabs[i], dabs[i + 1], r, dabs[i + 5], dabs[i + 6], dab, oval)
             }
             i += DAB_FIELDS
         }
-        canvas.restoreToCount(sc)
     }
 
     companion object {
         private const val OPAQUE = 255
         private const val SEG_FIELDS = 6
-        private const val DAB_FIELDS = 7
+        private const val DAB_FIELDS = 8
+
+        /** Same as [BrushEngine.extend]'s smallest move, in canvas px. */
+        private const val MIN_MOVE = 0.3f
+
+        /** One grain cutter per drawing thread (main for tests and the normal path, the overlay's render thread). */
+        private val CUTTERS = ThreadLocal.withInitial { GrainCutter() }
 
         /** Stamps from the stroke's last point through [tail], spaced and faint like the stroke's own. */
         private fun stampTail(
@@ -686,14 +917,21 @@ class LivePreview private constructor(
             if (tail.isEmpty()) return FloatArray(0)
             val last = s.dabs.lastOrNull { !it.soft }
             val diameter = last?.let { it.r * 2f } ?: s.brush.size
-            val step = FlowMath.step(diameter)
+            val step = FlowMath.step(diameter, s.spacing)
             val alpha = last?.alpha?.toFloat() ?: (FlowMath.stampAlpha(s.brush.flow, diameter, step) * 255f)
             val aspect = last?.aspect ?: 1f
-            val angle = last?.angle ?: 0f
+            val lastAngle = last?.angle ?: 0f
+            // A turned tip following the path faces each bridge segment (also before its first real stamp).
+            val facePath = s.turned && !s.penAngle
+            val spin = last?.spin ?: 0f
             val out = ArrayList<Float>()
-            var carry = step
+            // A held-back first stamp (turned tip, pen not moved far yet) is shown at the start of the bridge.
+            var carry = if (s.firstPending) 0f else step
             for (p in tail) {
                 val dist = kotlin.math.hypot(p.x - from.x, p.y - from.y)
+                // No direction yet: don't guess one (that was the stray start mark).
+                if (facePath && dist < MIN_MOVE) continue
+                val angle = if (facePath) atan2(p.y - from.y, p.x - from.x) * RAD_TO_DEG else lastAngle
                 var t = carry
                 while (t <= dist) {
                     val f = t / dist
@@ -706,6 +944,7 @@ class LivePreview private constructor(
                             0f,
                             aspect,
                             angle,
+                            spin,
                         )
                     t += step
                 }
@@ -771,9 +1010,11 @@ class LivePreview private constructor(
                 dabs[d++] = if (b.soft) 1f else 0f
                 dabs[d++] = b.aspect
                 dabs[d++] = b.angle
+                dabs[d++] = b.spin
             }
             tailStamps.copyInto(dabs, d)
-            return LivePreview(segs, dabs, s.brush.color or 0xFF000000.toInt(), alpha, s.graded, w, h)
+            val style = Style(s.brush.color or 0xFF000000.toInt(), alpha, s.graded, s.tipImage, s.grain)
+            return LivePreview(segs, dabs, style, w, h)
         }
     }
 }

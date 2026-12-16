@@ -1,7 +1,9 @@
 package com.traceflow.core.domain
 
 import com.traceflow.core.domain.model.BrushDynamics
+import com.traceflow.core.domain.model.BrushJitter
 import com.traceflow.core.domain.model.BrushKind
+import com.traceflow.core.domain.model.BrushTip
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -38,8 +40,28 @@ object FlowMath {
         dynamics: BrushDynamics,
     ): Boolean = usesStamps(kind, flow) || (kind != BrushKind.AIRBRUSH && !dynamics.flow.isFlat)
 
+    /**
+     * Same, with a tip and jitter (B-03): any tip but the classic hard round, and any jitter, can only be
+     * drawn as stamps, even at Flow 100 %.
+     */
+    fun usesStamps(
+        kind: BrushKind,
+        flow: Float,
+        dynamics: BrushDynamics,
+        tip: BrushTip?,
+        jitter: BrushJitter,
+    ): Boolean =
+        usesStamps(kind, flow, dynamics) ||
+            (kind != BrushKind.AIRBRUSH && ((tip != null && !tip.isRound) || jitter.isActive))
+
     /** Step between stamps for a stamp of [diameter] px. */
-    fun step(diameter: Float): Float = max(MIN_STEP_PX, diameter * SPACING)
+    fun step(diameter: Float): Float = step(diameter, SPACING)
+
+    /** Step between stamps of [diameter] px for a tip with its own [spacing] (fraction of the diameter). */
+    fun step(
+        diameter: Float,
+        spacing: Float,
+    ): Float = max(MIN_STEP_PX, diameter * spacing)
 
     /**
      * Opacity (0..1) of one stamp so that one pass — [diameter] / [step] overlapping stamps — covers
