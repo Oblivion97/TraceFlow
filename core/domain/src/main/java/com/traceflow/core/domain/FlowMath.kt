@@ -1,8 +1,10 @@
 package com.traceflow.core.domain
 
+import com.traceflow.core.domain.model.BrushDynamics
 import com.traceflow.core.domain.model.BrushKind
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Flow (B-01): how much ink one pass of a brush lays down. Below full flow a stroke is painted as round
@@ -25,6 +27,16 @@ object FlowMath {
         kind: BrushKind,
         flow: Float,
     ): Boolean = kind != BrushKind.AIRBRUSH && flow < SOLID
+
+    /**
+     * Same, with dynamics (B-02): a pressure → flow curve also needs stamps, because a light pass must
+     * lay down less ink and build up even at Flow 100 %.
+     */
+    fun usesStamps(
+        kind: BrushKind,
+        flow: Float,
+        dynamics: BrushDynamics,
+    ): Boolean = usesStamps(kind, flow) || (kind != BrushKind.AIRBRUSH && !dynamics.flow.isFlat)
 
     /** Step between stamps for a stamp of [diameter] px. */
     fun step(diameter: Float): Float = max(MIN_STEP_PX, diameter * SPACING)
@@ -49,6 +61,21 @@ object FlowMath {
         flow: Float,
         stamps: Int,
     ): Float = 1f - (1f - flow.coerceIn(0f, 1f)).toDouble().pow(1.0 / stamps.coerceAtLeast(1)).toFloat()
+
+    /**
+     * Alpha (0..255) for a stamp of [alpha] resized from radius [fromR] to [toR] without moving it: it now
+     * overlaps fromR / toR times fewer neighbours, so 1 − (1 − a)^(fromR / toR) keeps the pass's coverage.
+     */
+    fun resizedStampAlpha(
+        alpha: Int,
+        fromR: Float,
+        toR: Float,
+    ): Int {
+        if (toR <= 0f || fromR <= 0f || alpha >= 255) return alpha
+        val a = alpha.coerceIn(0, 255) / 255.0
+        val resized = 1.0 - (1.0 - a).pow((fromR / toR).toDouble())
+        return (resized * 255.0).roundToInt().coerceIn(1, 255)
+    }
 
     /** Coverage after [passes] passes at [flow] (each pass composites over the last). */
     fun coverageAfter(

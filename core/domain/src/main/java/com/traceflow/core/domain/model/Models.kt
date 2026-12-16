@@ -49,15 +49,26 @@ data class BrushSettings(
     /** 0 = raw input, 10 = heaviest smoothing. */
     val stabilizer: Int = 3,
     val pressureCurve: PressureCurveKind = PressureCurveKind.LINEAR,
-)
+    /**
+     * Pressure, speed, taper and tilt response (B-02). Null means this [kind]'s own dynamics
+     * ([BrushDynamics.forKind]), so switching brushes with `copy(kind = …)` never carries another brush's feel.
+     */
+    val dynamics: BrushDynamics? = null,
+) {
+    /** The dynamics this brush actually uses. */
+    val effectiveDynamics: BrushDynamics get() = dynamics ?: BrushDynamics.forKind(kind)
+}
 
 /** One sampled input point in canvas coordinates. */
 data class StrokePoint(
     val x: Float,
     val y: Float,
     val pressure: Float,
+    /** Radians from upright (0) to lying flat (π/2); 0 on devices that don't report tilt. */
     val tilt: Float = 0f,
     val time: Long = 0L,
+    /** Canvas direction the pen leans towards, radians (see `DynamicsMath.canvasAzimuth`); used only with tilt. */
+    val azimuth: Float = 0f,
 )
 
 enum class Tool { DRAW, EYEDROPPER, FILL }

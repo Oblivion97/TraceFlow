@@ -10,13 +10,14 @@ A task is done when its acceptance criteria (AC) pass, `./gradlew check` is gree
 | Phase 1 — Core canvas and reference layer | 11 / 11 | — | ✅ Complete |
 | Phase 2 — Pen feel and ergonomics | 8 / 8 | — | ✅ Complete |
 | UI-01 — Liquid Glass interface | 1 / 1 | owner device checks | ✅ Tester PASS |
-| Phase 2B — Brushes | 1 / 8 | B-02 … B-08 | 🔨 In progress — B-01 ✅, B-02 next |
+| Phase 2B — Brushes | 2 / 11 | B-03 … B-11 | 🔨 In progress — B-01, B-02 ✅; B-03 next |
 | Phase 3 — Pro tools | 0 / 11 | all | ⏳ Not started |
 | Phase 4 — Advanced media and formats | 0 / 7 | all | ⏳ Not started |
 | Phase 5 — Google Drive sync | 0 / 5 | all | ⏳ Not started |
+| Phase 5B — Brainstorming panel (live share to a browser) | 0 / 6 | all | ⏳ Not started |
 | Phase 6 — On-device AI (optional) | 0 / 5 | all | ⏳ Not started (last) |
 
-**Next up:** **B-02 Dynamics** (`/build B-02`).
+**Next up:** owner device checks for B-02 → **B-03 Tips and paper grain** (`/build B-03`).
 
 ### Owner items
 - [x] Commit and push the uncommitted work (Liquid Glass UI-01, B-01 Flow) — pushed in `d9d9afc`.
@@ -29,6 +30,8 @@ A task is done when its acceptance criteria (AC) pass, `./gradlew check` is gree
 - [x] **B-01** (`docs/qa/B-01.md`, D1–D11) — all pass 2026-12-17 (round 2, after the ink-overlay fix), at Pencil Flow ≈ 30 %: one stroke is light and going over it
   darkens; ink stays under the nib when drawing fast; taps leave a visible dot; the side-button eraser
   erases fully; no stutter on long thin scribbles; a resting pen's dot doesn't darken too fast.
+- [ ] **B-02** (`docs/qa/B-02.md`, D1–D9 + checklist 1–3, 6, 10, 11, 17, 18, 20, 22): hard pencil stays dark
+  under a light pass; light pencil paler; Pen flick thinner; tilt (if the S Pen reports it); latency as B-01.
 - [ ] **UI-01** (`docs/qa/UI-01.md`): S Pen side-button click while hovering opens quick tools on One UI
   (Air command may intercept it); the glass light doesn't shimmer from hand tremor; TalkBack pass
   (`./gradlew :app:connectedDebugAndroidTest`).
@@ -113,15 +116,28 @@ matches Samsung Notes on the S26 Ultra.
   *Built 2026-12-17 (`docs/changelog/B-01.md`): Flow slider, flow stamps, per-brush flow memory; 8 QA bugs
   fixed over 4 rounds. Tester **PASS** (round 4, `docs/qa/B-01.md`, 453 tests green). Seeded jitter moves to
   B-03 with the tips. Device check **PASS** 2026-12-17 (round 2: live-ink offset and stroke-start stutter fixed).*
-- [ ] **B-02 Dynamics** ← next — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
-- [ ] **B-03 Tips and paper grain** — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
+- [x] **B-02 Dynamics** — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
+  *Built 2026-12-17 (`docs/changelog/B-02.md`). Tester **PASS** round 2 (`docs/qa/B-02.md`): 533 JVM + 21 device
+  tests green; 1 bug fixed (light pass inside a pencil stroke lightened dark ink). Taper built but off until B-04.
+  Owner device checks D1–D9 listed under Status.*
+- [ ] **B-03 Tips and paper grain** ← next — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
 - [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
   technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.
+  Taper (built in B-02, off on every brush) is switched on per preset here — owner decision 2026-12-17:
+  brush pen, G-pen, inkers and calligraphy taper; the Classic Pen/Pencil/Marker stay untapered.
 - [ ] **B-05 Dry painting set** — round, flat, bristle, gouache, acrylic, palette knife, airbrushes, spray.
-- [ ] **B-06 Brush library UI** — categories, live previews, favourites, recents, per-brush memory, Flow slider.
+- [ ] **B-06 Brush library UI** — categories, live previews, favourites, recents, search, per-brush memory, Flow slider;
+  fast with ~150 brushes (full library coverage in `docs/plans/brushes.md`).
 - [ ] **B-08 Translucent eraser fix** — QA O1: at Flow 100 % an eraser below full opacity over-erases where its
   round segment ends overlap (30 % opacity removes ~83 %). Erase one stroke as a single pass at its opacity,
   matching Flow < 100 %. Un-ignore the O1 test.
+- [ ] **B-09 Pattern and halftone brushes** — dots, lines, crosshatch, grid, checker, stars, gradient screens;
+  pattern fixed to the canvas with scale and angle. Pixel test: pattern doesn't move with the stroke.
+- [ ] **B-10 Stamp and scatter brushes** — shape and splatter sets (grass, leaves, fur, stars, sparkle, chain,
+  stitches, splats, drips): tip images, scatter, count, rotation follow-path/random, size/angle jitter (seeded,
+  so redraw is identical).
+- [ ] **B-11 Glow brushes** — soft/hard glow, neon line, light rays, sparkle glow drawn with an additive stroke.
+  Pixel test: glow over a dark area brightens it and never darkens.
 - [ ] **B-07 Wet media** (after P3-01) — smudge/blender, watercolour wet edges, colour pickup.
 
 ## Phase 3 — Pro tools
@@ -158,6 +174,21 @@ Gate: edit on one device, open on another, no lost work.
 - [ ] **P5-03 Download and open** projects from Drive on a second device
 - [ ] **P5-04 Conflict handling** (keep both, never overwrite silently)
 - [ ] **P5-05 Auto-export** PNG/PSD to `/TraceFlow/Exports/`
+
+## Phase 5B — Brainstorming panel (plan: `docs/plans/brainstorming.md`)
+Gate: draw on the phone and watch it appear live in a browser on another device on the same Wi-Fi, with no
+internet, no account and no cloud; stopping the share ends every connection.
+
+- [ ] **BR-01 Brainstorming panel** — card on the main page; whiteboard-style surface (plain/dark/grid/lined
+  paper, pages) using the editor's canvas and brushes; saved like any project.
+- [ ] **BR-02 Local share server** — HTTP + WebSocket in a foreground service, Wi-Fi only, random token per
+  session, auto-stop on Wi-Fi loss; nothing listens when not sharing.
+- [ ] **BR-03 Browser viewer** — self-contained page (no CDN): live canvas, fit/zoom/pan, follow the phone's
+  view, full-screen, auto-reconnect; Chrome, Edge, Firefox, Safari.
+- [ ] **BR-04 Live stroke streaming** — in-progress points + brush settings live, committed tiles,
+  undo/clear/pages mirrored, late-join snapshot; phone latency unchanged with 3 viewers.
+- [ ] **BR-05 Share sheet** — link + QR, copy, optional PIN, viewer count, Stop sharing, "not on Wi-Fi" message.
+- [ ] **BR-06 Presenter extras** — S Pen hover as a pointer dot in the browser, page thumbnails, save page as PNG.
 
 ## Phase 6 — On-device AI (optional module)
 Gate: every AI result lands on a new layer and works without internet.

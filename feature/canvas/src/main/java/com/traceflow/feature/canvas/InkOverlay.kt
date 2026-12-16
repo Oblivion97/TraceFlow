@@ -23,10 +23,24 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class InkFrame(
     val viewMatrix: Matrix,
-    val preview: LivePreview,
+    preview: LivePreview,
     val incremental: Boolean = false,
     val clearFirst: Boolean = true,
-)
+) {
+    /**
+     * The stroke geometry, dropped once this frame is on screen. The renderer keeps every frame it was
+     * given until the overlay is cleared (it would hand them to its other layer on a commit we never
+     * make); a whole-stroke frame copies the stroke so far, so keeping them all grows memory with the
+     * square of the stroke's length and makes long strokes lag.
+     */
+    @Volatile var preview: LivePreview? = preview
+        private set
+
+    /** Called on the render thread after drawing: nothing reads this frame again. */
+    fun drawn() {
+        preview = null
+    }
+}
 
 /**
  * Low-latency ink (P2-01): a transparent surface above the canvas that draws the stroke in progress
@@ -87,12 +101,14 @@ class InkOverlay(context: Context) : SurfaceView(context) {
             ) {
                 // Full frames redraw the whole stroke (so a predicted tail never sticks); incremental
                 // frames add to what is already in the front buffer.
+                val preview = param.preview ?: return
                 if (param.clearFirst) canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                 val sc = canvas.save()
                 canvas.concat(param.viewMatrix)
-                canvas.clipRect(0f, 0f, param.preview.canvasWidth.toFloat(), param.preview.canvasHeight.toFloat())
-                param.preview.draw(canvas)
+                canvas.clipRect(0f, 0f, preview.canvasWidth.toFloat(), preview.canvasHeight.toFloat())
+                preview.draw(canvas)
                 canvas.restoreToCount(sc)
+                param.drawn()
             }
 
             override fun onDrawMultiBufferedLayer(
@@ -177,7 +193,7 @@ class InkOverlay(context: Context) : SurfaceView(context) {
 
     fun clear() {
         pending.set(null)
-        runCatching { renderer?.clear() }
+        runCatching { renderer?.clear() }.onFailure { Log.w(TAG, "Overlay clear failed", it) }
     }
 
     private companion object {

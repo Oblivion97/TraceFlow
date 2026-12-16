@@ -40,6 +40,16 @@ plain Kotlin/JVM module, so it cannot use `android.*` even by accident.
 5. Pen-up → `Editor.endStroke` renders the stroke into the layer bitmap once, inside `saveLayerAlpha`
    so stroke opacity never darkens overlaps; stores before/after pixels of the dirty rect for undo.
 
+Brush dynamics (B-02): `BrushSettings.dynamics` (null = the kind's `BrushDynamics.forKind`) holds separate
+pressure → size, flow and opacity curves (`DynamicsCurve`), speed thinning, taper in/out and tilt gains; the
+maths is in `DynamicsMath` (pure). `BrushEngine` applies size, speed, tilt and the start taper per point as it
+extends the stroke (so the overlay's incremental deltas stay exact); the end taper is applied in `finish` from
+each piece's stored untapered size and distance along the stroke. A pressure → opacity ("graded") line
+keeps the strongest ink within the stroke: each piece's strength is drawn as a grey level into a black
+layer with `LIGHTEN` (a per-pixel max), and a colour-matrix filter on that layer turns grey into the stroke
+colour's alpha. Graded strokes go to the overlay as whole frames, not deltas. Hold-to-snap shapes skip
+taper, speed and tilt.
+
 ## Transforms (P1-03)
 `Editor.beginTransform(id)` opens a `TransformSession` (source bitmap + start/current `LayerTransform`).
 While open, `composite` draws the source through the live matrix and `TransformController` turns touches

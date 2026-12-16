@@ -31,6 +31,7 @@ class Stabilizer(strength: Int) {
                 pressure = prev.pressure + (raw.pressure - prev.pressure) * follow,
                 tilt = raw.tilt,
                 time = raw.time,
+                azimuth = raw.azimuth,
             )
         last = smoothed
         return smoothed
@@ -58,6 +59,7 @@ class Stabilizer(strength: Int) {
                     pressure = from.pressure + (end.pressure - from.pressure) * t,
                     tilt = end.tilt,
                     time = end.time,
+                    azimuth = end.azimuth,
                 )
         }
         last = end

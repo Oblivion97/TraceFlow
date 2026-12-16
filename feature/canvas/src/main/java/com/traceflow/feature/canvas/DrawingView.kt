@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.input.motionprediction.MotionEventPredictor
+import com.traceflow.core.domain.DynamicsMath
 import com.traceflow.core.domain.LowLatencyPolicy
 import com.traceflow.core.domain.PenIntent
 import com.traceflow.core.domain.PenRules
@@ -264,11 +265,33 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
             } else {
                 e.getHistoricalPressure(index, h)
             }
-        val tilt = e.getAxisValue(MotionEvent.AXIS_TILT, index)
+        // Tilt and orientation (B-02) are 0 on pens that don't report them, which leaves dynamics unchanged.
+        val tilt = if (!pen) 0f else axis(e, MotionEvent.AXIS_TILT, index, h)
+        val azimuth =
+            if (tilt <= 0f) {
+                0f
+            } else {
+                DynamicsMath.canvasAzimuth(axis(e, MotionEvent.AXIS_ORIENTATION, index, h), viewRotation())
+            }
         val time = if (h < 0) e.eventTime else e.getHistoricalEventTime(h)
         val c = toCanvas(x, y)
-        return StrokePoint(c[0], c[1], pressure, tilt, time)
+        return StrokePoint(c[0], c[1], pressure, tilt, time, azimuth)
     }
+
+    private fun axis(
+        e: MotionEvent,
+        axis: Int,
+        index: Int,
+        h: Int,
+    ): Float = if (h < 0) e.getAxisValue(axis, index) else e.getHistoricalAxisValue(axis, index, h)
+
+    /** How far the canvas is rotated on screen, radians. */
+    private fun viewRotation(): Float {
+        viewMatrix.getValues(matrixValues)
+        return atan2(matrixValues[Matrix.MSKEW_Y], matrixValues[Matrix.MSCALE_X])
+    }
+
+    private val matrixValues = FloatArray(9)
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -528,7 +551,8 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         overlayToken++
         val info = ed.liveInfo
         // Opaque strokes are drawn piece by piece; translucent ones need whole-stroke redraws.
-        deltas.reset(incremental = info != null && info.alpha >= OPAQUE)
+        // A graded (pressure → opacity) line needs the whole stroke in one layer for its strongest ink to win.
+        deltas.reset(incremental = info != null && info.alpha >= OPAQUE && !info.graded)
         // Deliver pen samples as they arrive instead of batched per frame (API 30+).
         if (pen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestUnbufferedDispatch(e)
         pushOverlay(ed, predict = false)

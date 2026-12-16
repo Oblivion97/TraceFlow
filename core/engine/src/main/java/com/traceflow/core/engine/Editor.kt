@@ -12,7 +12,6 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import com.traceflow.core.domain.FillRegion
-import com.traceflow.core.domain.FlowMath
 import com.traceflow.core.domain.Pt
 import com.traceflow.core.domain.Shape
 import com.traceflow.core.domain.ShapeRecognizer
@@ -384,8 +383,13 @@ class Editor(
         if (!layer.props.visible) return "Layer is hidden"
         if (layer.props.locked) return "Layer is locked"
         val eraser = forceEraser || brush.kind == BrushKind.ERASER
-        // The side-button eraser always erases fully: the current brush's opacity and flow don't apply.
-        val effective = if (forceEraser) brush.copy(kind = BrushKind.ERASER, opacity = 1f, flow = 1f) else brush
+        // The side-button eraser always erases fully: the current brush's opacity, flow and dynamics don't apply.
+        val effective =
+            if (forceEraser) {
+                brush.copy(kind = BrushKind.ERASER, opacity = 1f, flow = 1f, dynamics = null)
+            } else {
+                brush
+            }
         val s = LiveStroke(layer, effective, eraser)
         stabilizer = Stabilizer(brush.stabilizer)
         val sp = stabilizer.add(p)
@@ -457,6 +461,7 @@ class Editor(
         pressure: Float,
     ) {
         s.clearGeometry()
+        s.shaped = true
         val pts = shape.outline()
         brushEngine.start(s, StrokePoint(pts.first().x, pts.first().y, pressure))
         for (q in pts.drop(1)) brushEngine.extend(s, StrokePoint(q.x, q.y, pressure))
@@ -581,20 +586,29 @@ class Editor(
         // pen-up still commits the smoothed line.
         // Stamped (low-flow) strokes bridge to the real nib but skip the prediction: predicted stamps would
         // be faint ink that appears and then vanishes.
-        val stamped = FlowMath.usesStamps(s.brush.kind, s.brush.flow)
-        val ahead = if (stamped) emptyList() else predicted
+        val ahead = if (s.stamped) emptyList() else predicted
         val tail = if (snap == null) listOfNotNull(rawPoints.lastOrNull()) + ahead else emptyList()
         return LivePreview.of(s, tail, alpha, width, height)
     }
 
     /** How much of the live stroke exists, so the overlay can send only what is new. */
-    class LiveInfo(val segments: Int, val dabs: Int, val generation: Int, val alpha: Int)
+    class LiveInfo(
+        val segments: Int,
+        val dabs: Int,
+        val generation: Int,
+        val alpha: Int,
+        /**
+         * Pressure → opacity line (B-02): its strongest ink wins across the whole stroke, which needs the
+         * whole stroke in one layer, so the overlay must send whole frames rather than deltas.
+         */
+        val graded: Boolean = false,
+    )
 
     val liveInfo: LiveInfo?
         get() {
             val s = liveStroke ?: return null
             val alpha = (s.strokeAlpha * s.layer.props.opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
-            return LiveInfo(s.segs.size, s.dabs.size, s.generation, alpha)
+            return LiveInfo(s.segs.size, s.dabs.size, s.generation, alpha, s.graded)
         }
 
     /**
