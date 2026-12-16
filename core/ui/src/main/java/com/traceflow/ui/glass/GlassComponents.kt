@@ -61,7 +61,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Apple-like springs: lively, settle quickly, a touch of overshoot. */
-val SpringLively = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+val SpringLively = spring<Float>(dampingRatio = Liquid.JELLY_DAMPING, stiffness = Liquid.JELLY_STIFFNESS)
 val SpringSoft = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
 
 /** A soft aurora that drifts slowly behind the interface, giving the glass colour to bend. */
@@ -131,7 +131,12 @@ fun GlassCircleButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.9f else 1f, SpringLively, label = "press")
+    // Glass swells under the finger and springs back with a wobble, like Apple's glass controls.
+    val scale by animateFloatAsState(
+        if (pressed) Liquid.PRESS_SCALE else 1f,
+        if (pressed) Liquid.flow() else spring(dampingRatio = 0.38f, stiffness = 420f),
+        label = "press",
+    )
     GlassPanel(
         modifier
             .size(size)

@@ -2,7 +2,6 @@ package com.traceflow.feature.canvas
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import com.traceflow.core.domain.ColorWheelMath
 import com.traceflow.ui.components.ColorDot
 import com.traceflow.ui.glass.GlassDialog
+import com.traceflow.ui.glass.LiquidSegmented
+import com.traceflow.ui.glass.LocalGlassDialogClose
+import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.theme.TfColors
 import android.graphics.Color as AColor
 
@@ -78,6 +80,7 @@ fun ColorPickerDialog(
     }
 
     GlassDialog(onDismissRequest = onDismiss, modifier = Modifier.width(360.dp)) {
+        val close = LocalGlassDialogClose.current
         run {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +88,12 @@ fun ColorPickerDialog(
                     BeforeAfter(before = initial, after = current)
                 }
 
-                ModeSwitch(wheel) { wheel = it }
+                LiquidSegmented(
+                    listOf("Wheel", "Square"),
+                    if (wheel) 0 else 1,
+                    { wheel = it == 0 },
+                    Modifier.fillMaxWidth(),
+                )
                 if (wheel) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         HueWheel(hue, sat, value, onHue = { hue = it }) { s, v ->
@@ -124,7 +132,7 @@ fun ColorPickerDialog(
                                 modifier =
                                     Modifier
                                         .clip(CircleShape)
-                                        .clickable {
+                                        .liquidClickable {
                                             val hsv = FloatArray(3).also { AColor.colorToHSV(c, it) }
                                             hue = hsv[0]
                                             sat = hsv[1]
@@ -137,10 +145,10 @@ fun ColorPickerDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancel", color = TfColors.TextMuted) }
+                    TextButton(onClick = { close(onDismiss) }) { Text("Cancel", color = TfColors.TextMuted) }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        onClick = { onPick(current) },
+                        onClick = { close { onPick(current) } },
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = TfColors.Accent,
@@ -238,37 +246,6 @@ private fun HueBar(
         val center = Offset(x.coerceIn(size.height / 2f, size.width - size.height / 2f), size.height / 2f)
         drawCircle(Color.hsv(hue, 1f, 1f), radius = size.height / 2f - 3.dp.toPx(), center = center)
         drawCircle(Color.White, radius = size.height / 2f - 3.dp.toPx(), center = center, style = Stroke(3.dp.toPx()))
-    }
-}
-
-/** Wheel or square: two ways to pick the same colour. */
-@Composable
-private fun ModeSwitch(
-    wheel: Boolean,
-    onWheel: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TfColors.LensFill).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        listOf(true to "Wheel", false to "Square").forEach { (isWheel, label) ->
-            val on = wheel == isWheel
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (on) TfColors.Panel else Color.Transparent)
-                    .clickable { onWheel(isWheel) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (on) TfColors.Text else TfColors.TextMuted,
-                )
-            }
-        }
     }
 }
 

@@ -1,8 +1,6 @@
 package com.traceflow.feature.canvas
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +48,7 @@ import com.traceflow.ui.components.EraserIcon
 import com.traceflow.ui.components.RailDivider
 import com.traceflow.ui.components.ToolButton
 import com.traceflow.ui.glass.LensHost
+import com.traceflow.ui.glass.Liquid
 import com.traceflow.ui.glass.lensTarget
 import com.traceflow.ui.theme.TfColors
 import kotlin.math.roundToInt
@@ -197,8 +196,8 @@ fun MovableRail(
             }
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = Liquid.enter,
+            exit = Liquid.exit,
             modifier =
                 Modifier
                     .offset { IntOffset(x.roundToInt(), y.roundToInt()) }

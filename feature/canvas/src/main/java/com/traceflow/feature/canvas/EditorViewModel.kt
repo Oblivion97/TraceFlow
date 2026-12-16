@@ -78,7 +78,7 @@ data class EditorUiState(
     val saveStatus: SaveStatus = SaveStatus.SAVED,
 )
 
-enum class SaveStatus(val label: String) { SAVED("Saved"), EDITED("Edited"), SAVING("Saving…") }
+enum class SaveStatus(val label: String) { NEW("Not saved yet"), SAVED("Saved"), EDITED("Edited"), SAVING("Saving…") }
 
 /** Fill bucket options for this session. */
 data class FillOptions(
@@ -148,6 +148,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                         when {
                             s.saveStatus == SaveStatus.SAVING -> SaveStatus.SAVING
                             ed.isDirty -> SaveStatus.EDITED
+                            // Never claim "Saved" before the file is on disk (a brand-new drawing).
+                            file?.exists() != true -> SaveStatus.NEW
                             else -> SaveStatus.SAVED
                         },
                     canvasWidth = ed.width,
@@ -292,7 +294,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 isDrawing = false,
                 thumbnails = emptyMap(),
                 fingerDrawing = s.fingerDrawing,
-                brush = it.brush.copy(size = s.sizeFor(it.brush.kind)),
+                brush = it.brush.copy(size = s.sizeFor(it.brush.kind), flow = s.flowFor(it.brush.kind)),
             )
         }
         sync()
@@ -342,7 +344,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             Log.e(TAG, "Save failed: ${f.name}", t)
             say("Couldn't save — your last saved version is safe. ${t.message ?: t.javaClass.simpleName}")
         } finally {
-            _state.update { it.copy(saveStatus = if (ed.isDirty) SaveStatus.EDITED else SaveStatus.SAVED) }
+            _state.update {
+                it.copy(
+                    saveStatus =
+                        when {
+                            ed.isDirty -> SaveStatus.EDITED
+                            !f.exists() -> SaveStatus.NEW
+                            else -> SaveStatus.SAVED
+                        },
+                )
+            }
         }
     }
 
@@ -650,7 +661,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (it.brush.kind != BrushKind.ERASER) previousKind = it.brush.kind
             // Each brush comes back at the size it was last used with.
             it.copy(
-                brush = it.brush.copy(kind = kind, size = settings.sizeFor(kind)),
+                brush = it.brush.copy(kind = kind, size = settings.sizeFor(kind), flow = settings.flowFor(kind)),
                 tool = Tool.DRAW,
                 lastBrush = if (kind == BrushKind.ERASER) it.lastBrush else kind,
             )
@@ -660,7 +671,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Stores the current brush's size so it is restored next time that brush is picked. */
     private fun rememberBrushSize() {
         val b = _state.value.brush
-        settingsStore.update { it.withBrushSize(b.kind, b.size) }
+        settingsStore.update { it.withBrushSize(b.kind, b.size).withBrushFlow(b.kind, b.flow) }
     }
 
     fun toggleEraser() {
@@ -669,6 +680,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setBrushSize(size: Float) = _state.update { it.copy(brush = it.brush.copy(size = size.coerceIn(1f, 400f))) }
+
+    /** Ink per pass (B-01); remembered per brush like size. */
+    fun setBrushFlow(f: Float) =
+        _state.update { it.copy(brush = it.brush.copy(flow = f.coerceIn(AppSettings.MIN_FLOW, 1f))) }
 
     fun setBrushOpacity(o: Float) = _state.update { it.copy(brush = it.brush.copy(opacity = o.coerceIn(0.01f, 1f))) }
 
@@ -697,8 +712,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (remember) (listOf(c) + s.recentColors.filter { it != c }).take(MAX_RECENT) else s.recentColors
             val kind = if (leavingEraser) previousKind else s.brush.kind
             val size = if (leavingEraser) settings.sizeFor(kind) else s.brush.size
+            val flow = if (leavingEraser) settings.flowFor(kind) else s.brush.flow
             val tool = if (s.tool == Tool.EYEDROPPER) Tool.DRAW else s.tool
-            s.copy(brush = s.brush.copy(color = c, kind = kind, size = size), recentColors = recent, tool = tool)
+            s.copy(
+                brush = s.brush.copy(color = c, kind = kind, size = size, flow = flow),
+                recentColors = recent,
+                tool = tool,
+            )
         }
     }
 

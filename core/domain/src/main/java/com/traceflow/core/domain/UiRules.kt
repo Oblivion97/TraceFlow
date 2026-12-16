@@ -68,7 +68,9 @@ object ColorWheelMath {
                 6 -> t
                 else -> return null
             }
-        val v = full.toLongOrNull(16) ?: return null
+        // Only hex digits: toLongOrNull would also accept a leading "+" or "-".
+        if (!full.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return null
+        val v = full.toLong(16)
         return (0xFF000000 or v).toInt()
     }
 }

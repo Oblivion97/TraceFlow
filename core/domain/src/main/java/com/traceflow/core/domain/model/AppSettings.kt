@@ -13,8 +13,12 @@ data class AppSettings(
     val pressureCurve: PressureCurveKind = PressureCurveKind.LINEAR,
     /** Last size used per brush, so switching brushes brings each back as you left it. */
     val brushSizes: Map<BrushKind, Float> = DEFAULT_BRUSH_SIZES,
+    /** Last flow used per brush (B-01); 1 = full ink, as before. */
+    val brushFlows: Map<BrushKind, Float> = emptyMap(),
     val sideButton: SideButtonAction = SideButtonAction.ERASER,
     val hoverPreview: Boolean = true,
+    /** Quick tools palette: S Pen button while hovering, or a one-finger long-press. */
+    val quickTools: Boolean = true,
     val palmRejection: PalmRejection = PalmRejection.NORMAL,
     val uiMode: UiMode = UiMode.PRO,
     val railSide: DockSide = DockSide.LEFT,
@@ -32,6 +36,13 @@ data class AppSettings(
         size: Float,
     ): AppSettings = copy(brushSizes = brushSizes + (kind to size.coerceIn(1f, 400f)))
 
+    fun flowFor(kind: BrushKind): Float = brushFlows[kind] ?: 1f
+
+    fun withBrushFlow(
+        kind: BrushKind,
+        flow: Float,
+    ): AppSettings = copy(brushFlows = brushFlows + (kind to flow.coerceIn(MIN_FLOW, 1f)))
+
     /** Clamps values that may come from an older or hand-edited settings file. */
     fun sanitized(): AppSettings =
         copy(
@@ -44,12 +55,14 @@ data class AppSettings(
                     (brushSizes[it] ?: DEFAULT_BRUSH_SIZES.getValue(it)).coerceIn(1f, 400f)
                 },
             railOffset = railOffset.coerceIn(0f, 1f),
+            brushFlows = brushFlows.mapValues { (_, v) -> v.coerceIn(MIN_FLOW, 1f) },
         )
 
     companion object {
         val AUTOSAVE_OPTIONS = listOf(3, 10, 30, 60)
         const val MIN_CANVAS_SIDE = 64
         const val MAX_CANVAS_SIDE = 8192
+        const val MIN_FLOW = 0.05f
 
         val DEFAULT_BRUSH_SIZES: Map<BrushKind, Float> =
             mapOf(

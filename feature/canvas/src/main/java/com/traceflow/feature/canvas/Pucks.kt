@@ -1,8 +1,6 @@
 package com.traceflow.feature.canvas
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.traceflow.core.domain.PuckMath
 import com.traceflow.ui.components.ChromePanel
+import com.traceflow.ui.glass.GlassPanel
+import com.traceflow.ui.glass.Liquid
 import com.traceflow.ui.theme.TfColors
 import android.graphics.Color as AColor
 
@@ -105,8 +104,8 @@ private fun PuckBubble(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
-        Surface(shape = RoundedCornerShape(10.dp), color = TfColors.PanelHighest, contentColor = TfColors.Text) {
+    AnimatedVisibility(visible, enter = Liquid.enter, exit = Liquid.exit, modifier = modifier) {
+        GlassPanel(shape = RoundedCornerShape(percent = 50), elevation = 8.dp) {
             Text(
                 text,
                 style = MaterialTheme.typography.labelLarge,

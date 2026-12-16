@@ -2,6 +2,8 @@ package com.traceflow.ui.glass
 
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
@@ -9,18 +11,42 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.traceflow.core.domain.MorphMath
+import kotlinx.coroutines.launch
 
 /**
- * A dialog made of frosted glass. A dialog is its own window, so its glass can't bend the screen
- * behind it; instead the window blurs everything behind it (Android 12+), like an Apple sheet.
+ * Closes the current glass dialog the liquid way: it shrinks back into where it came from, then [then]
+ * runs. Use it for a dialog's own buttons (Cancel, Done…), so they animate like tapping outside does.
+ */
+val LocalGlassDialogClose = staticCompositionLocalOf<(() -> Unit) -> Unit> { { it() } }
+
+/**
+ * A dialog made of frosted glass that grows out of the point you touched, like a drop, and shrinks back
+ * into it when it closes. A dialog is its own window, so the window blurs everything behind it
+ * (Android 12+) instead of the glass bending it.
  */
 @Composable
 fun GlassDialog(
@@ -29,28 +55,79 @@ fun GlassDialog(
     maxWidth: Dp = 560.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false)) {
+    val touch = LocalLastTouch.current.value
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    var closing by remember { mutableStateOf(false) }
+    val close: (() -> Unit) -> Unit = { then ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                progress.animateTo(0f, spring(MorphMath.CLOSE_DAMPING, MorphMath.CLOSE_STIFFNESS))
+                then()
+            }
+        }
+    }
+    LaunchedEffect(Unit) { progress.animateTo(1f, spring(MorphMath.OPEN_DAMPING, MorphMath.OPEN_STIFFNESS)) }
+
+    Dialog({ close { dismiss() } }, DialogProperties(usePlatformDefaultWidth = false)) {
+        // Fixed blur: changing window attributes every frame would make the window stutter.
         BlurBehindWindow()
+        var panelPos by remember { mutableStateOf(Offset.Zero) }
+        var panelSize by remember { mutableStateOf(IntSize.Zero) }
         // Glass here has no backdrop in this window: it frosts instead of bending.
-        CompositionLocalProvider(LocalBackdrop provides null) {
+        CompositionLocalProvider(LocalBackdrop provides null, LocalGlassDialogClose provides close) {
             Box(Modifier.padding(20.dp)) {
-                GlassPanel(modifier.widthIn(max = maxWidth), shape = RoundedCornerShape(32.dp), content = content)
+                GlassPanel(
+                    modifier
+                        .widthIn(max = maxWidth)
+                        .onGloballyPositioned {
+                            panelPos = it.positionOnScreen()
+                            panelSize = it.size
+                        }.graphicsLayer {
+                            val p = progress.value
+                            val s = MorphMath.lerp(START_SCALE, 1f, p)
+                            scaleX = s
+                            scaleY = MorphMath.lerp(START_SCALE, 1f, MorphMath.heightProgress(p))
+                            alpha = p.coerceIn(0f, 1f)
+                            transformOrigin = originFor(touch, panelPos, panelSize)
+                        },
+                    shape = RoundedCornerShape(32.dp),
+                    content = content,
+                )
             }
         }
     }
 }
 
-/** Blurs and gently dims whatever is behind the current dialog window. */
+/** The touch point as a transform origin of the panel (outside 0..1 when the touch was outside it). */
+private fun originFor(
+    touch: Offset?,
+    pos: Offset,
+    size: IntSize,
+): TransformOrigin {
+    if (touch == null || size.width == 0 || size.height == 0) return TransformOrigin.Center
+    return TransformOrigin((touch.x - pos.x) / size.width, (touch.y - pos.y) / size.height)
+}
+
+private const val START_SCALE = 0.12f
+
+/** Blurs and gently dims whatever is behind the current dialog window, fading with [amount]. */
 @Composable
-fun BlurBehindWindow(radius: Dp = 28.dp) {
+fun BlurBehindWindow(
+    amount: Float = 1f,
+    radius: Dp = 28.dp,
+) {
     val view = LocalView.current
-    val px = with(androidx.compose.ui.platform.LocalDensity.current) { radius.roundToPx() }
+    val px = with(LocalDensity.current) { radius.roundToPx() }
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.setDimAmount(DIM)
+        val a = amount.coerceIn(0f, 1f)
+        window.setDimAmount(DIM * a)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.apply { blurBehindRadius = px }
+            window.attributes = window.attributes.apply { blurBehindRadius = (px * a).toInt() }
         }
     }
 }

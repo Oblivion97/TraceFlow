@@ -7,7 +7,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Build
-import android.util.Log
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -17,6 +17,7 @@ import androidx.input.motionprediction.MotionEventPredictor
 import com.traceflow.core.domain.LowLatencyPolicy
 import com.traceflow.core.domain.PenIntent
 import com.traceflow.core.domain.PenRules
+import com.traceflow.core.domain.QuickTools
 import com.traceflow.core.domain.model.BrushSettings
 import com.traceflow.core.domain.model.PalmRejection
 import com.traceflow.core.domain.model.SideButtonAction
@@ -61,6 +62,12 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
             x: Float,
             y: Float,
         )
+
+        /** Open the quick-tools palette at view coordinates ([x], [y]). */
+        fun onQuickTools(
+            x: Float,
+            y: Float,
+        ) {}
     }
 
     var editor: Editor? = null
@@ -298,6 +305,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         val pen = isPen(e, 0)
         if (pen) {
             lastPenNear = e.eventTime
+            quick.penTouched(buttonHeld = (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)
         } else if (PenRules.ignoreFinger(palmRejection, penDrawing = false, msSincePenNear = msSincePen(e))) {
             mode = Mode.IGNORE
             return
@@ -317,6 +325,8 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
                 mode = Mode.PAN
                 lastPanX = e.x
                 lastPanY = e.y
+                // Held still long enough, this finger opens quick tools instead of panning.
+                quick.fingerDown(e.x, e.y)
             }
             intent == PenIntent.UNDO -> {
                 callbacks.onUndoGesture()
@@ -329,8 +339,16 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         invalidate()
     }
 
-    private fun msSincePen(e: MotionEvent): Long? =
-        if (lastPenNear == Long.MIN_VALUE) null else (e.eventTime - lastPenNear).coerceAtLeast(0L)
+    private fun msSincePen(e: MotionEvent): Long? = msSincePen(e.eventTime)
+
+    private fun msSincePen(now: Long): Long? =
+        if (lastPenNear == Long.MIN_VALUE) {
+            null
+        } else {
+            (now - lastPenNear).coerceAtLeast(
+                0L,
+            )
+        }
 
     private fun startStroke(
         e: MotionEvent,
@@ -356,6 +374,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         e: MotionEvent,
         ed: Editor,
     ) {
+        quick.cancelLongPress()
         maxPointers = maxOf(maxPointers, e.pointerCount)
         if (mode == Mode.IGNORE) return
         // Palm/finger touches while the pen is drawing are ignored, unless palm rejection is off.
@@ -365,7 +384,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
             ed.cancelStroke()
             callbacks.onStrokeEnd()
             endOverlay(immediately = true)
-            paperSound.onLift()
+            strokeSound.lift()
         }
         if (e.pointerCount >= 2) startTransform(e)
     }
@@ -374,7 +393,10 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         e: MotionEvent,
         ed: Editor,
     ) {
-        if (!moved && hypot(e.x - downX, e.y - downY) > touchSlop) moved = true
+        if (!moved && hypot(e.x - downX, e.y - downY) > touchSlop) {
+            moved = true
+            quick.cancelLongPress()
+        }
         when (mode) {
             Mode.DRAW -> {
                 val i = e.findPointerIndex(drawPointerId)
@@ -413,6 +435,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         e: MotionEvent,
         ed: Editor,
     ) {
+        quick.cancelLongPress()
         when (mode) {
             Mode.DRAW -> {
                 val i = e.findPointerIndex(drawPointerId)
@@ -445,38 +468,27 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
 
     // ------------------------------------------------------------ drawing sound
 
-    var drawingSound = true
-    private val paperSound = PaperSound(context)
-    private var soundX = 0f
-    private var soundY = 0f
-    private var soundT = 0L
-    private val density = resources.displayMetrics.density
+    private val strokeSound = StrokeSound(PaperSound(context), resources.displayMetrics.density)
+    var drawingSound: Boolean
+        get() = strokeSound.enabled
+        set(value) {
+            strokeSound.enabled = value
+        }
 
-    private fun soundStart(e: MotionEvent) {
-        paperSound.onStrokeStart()
-        soundX = e.x
-        soundY = e.y
-        soundT = e.eventTime
-    }
+    private fun soundStart(e: MotionEvent) = strokeSound.start(e.x, e.y, e.eventTime)
 
-    /** Feeds pen speed (dp/ms) and pressure to the paper sound. */
     private fun soundMove(
         e: MotionEvent,
         index: Int,
-    ) {
-        if (!drawingSound) return
-        val dt = (e.eventTime - soundT).coerceAtLeast(1L)
-        val x = e.getX(index)
-        val y = e.getY(index)
-        val speed = hypot(x - soundX, y - soundY) / density / dt
-        paperSound.onMove(speed, if (isPen(e, index)) e.getPressure(index) else 0.6f)
-        soundX = x
-        soundY = y
-        soundT = e.eventTime
-    }
+    ) = strokeSound.move(
+        e.getX(index),
+        e.getY(index),
+        e.eventTime,
+        if (isPen(e, index)) e.getPressure(index) else FINGER_PRESSURE,
+    )
 
     override fun onDetachedFromWindow() {
-        paperSound.release()
+        strokeSound.release()
         super.onDetachedFromWindow()
     }
 
@@ -512,20 +524,11 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
                 topmostVisible = ed.liveStrokeOnTop,
                 grayscaleLayer = stroke.layer.props.grayscale,
             )
-        // One line per stroke so the path taken can be checked on a device (adb logcat -s InkOverlay).
-        Log.d(
-            "InkOverlay",
-            "stroke: overlay=$overlayStroke ready=${overlay?.ready} enabled=$lowLatency " +
-                "eraser=${stroke?.eraser} onTop=${ed.liveStrokeOnTop}",
-        )
         if (!overlayStroke) return
         overlayToken++
         val info = ed.liveInfo
         // Opaque strokes are drawn piece by piece; translucent ones need whole-stroke redraws.
-        incremental = info != null && info.alpha >= OPAQUE
-        sentSegs = 0
-        sentDabs = 0
-        sentGeneration = -1
+        deltas.reset(incremental = info != null && info.alpha >= OPAQUE)
         // Deliver pen samples as they arrive instead of batched per frame (API 30+).
         if (pen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestUnbufferedDispatch(e)
         pushOverlay(ed, predict = false)
@@ -542,55 +545,16 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
             invalidate()
             return
         }
-        if (incremental) {
-            pushIncrement(ed, overlay)
+        if (deltas.incremental) {
+            deltas.next(ed, viewMatrix)?.let(overlay::draw)
             return
         }
-        val predicted = if (predict) predictedPoints() else emptyList()
+        val predicted = if (predict) predictedPoints(predictor, drawPointerId, ::toCanvas) else emptyList()
         val preview = ed.livePreview(predicted) ?: return
         overlay.draw(InkFrame(Matrix(viewMatrix), preview))
     }
 
-    private var incremental = false
-    private var sentSegs = 0
-    private var sentDabs = 0
-    private var sentGeneration = -1
-
-    /** Sends only what was added since the last frame; a rebuilt stroke (snap) is resent whole. */
-    private fun pushIncrement(
-        ed: Editor,
-        overlay: InkOverlay,
-    ) {
-        val info = ed.liveInfo ?: return
-        val rebuilt = info.generation != sentGeneration
-        if (!rebuilt && info.segments == sentSegs && info.dabs == sentDabs) return
-        val from = if (rebuilt) 0 else sentSegs
-        val fromDab = if (rebuilt) 0 else sentDabs
-        val delta = ed.liveDelta(from, fromDab) ?: return
-        overlay.draw(InkFrame(Matrix(viewMatrix), delta, incremental = true, clearFirst = rebuilt))
-        sentSegs = info.segments
-        sentDabs = info.dabs
-        sentGeneration = info.generation
-    }
-
-    /** Where the pen will probably be next frame, in canvas coordinates (shown, never committed). */
-    private fun predictedPoints(): List<StrokePoint> {
-        val p = predictor ?: return emptyList()
-        val ev = runCatching { p.predict() }.getOrNull() ?: return emptyList()
-        try {
-            val i = ev.findPointerIndex(drawPointerId).takeIf { it >= 0 } ?: 0
-            val out = ArrayList<StrokePoint>(ev.historySize + 1)
-            for (h in 0 until ev.historySize) {
-                val c = toCanvas(ev.getHistoricalX(i, h), ev.getHistoricalY(i, h))
-                out += StrokePoint(c[0], c[1], ev.getHistoricalPressure(i, h))
-            }
-            val c = toCanvas(ev.getX(i), ev.getY(i))
-            out += StrokePoint(c[0], c[1], ev.getPressure(i))
-            return out
-        } finally {
-            ev.recycle()
-        }
-    }
+    private val deltas = OverlayDeltas()
 
     /**
      * Stops using the overlay. After a committed stroke the overlay is cleared two frames later, once
@@ -646,7 +610,8 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
 
     private fun onCancel(ed: Editor) {
         removeCallbacks(holdRunnable)
-        paperSound.onLift()
+        quick.cancelLongPress()
+        strokeSound.lift()
         if (mode == Mode.DRAW) {
             ed.cancelStroke()
             callbacks.onStrokeEnd()
@@ -662,7 +627,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
     ) {
         val ed = editor ?: return
         removeCallbacks(holdRunnable)
-        paperSound.onLift()
+        strokeSound.lift()
         ed.endStroke(point(e, index, isPen(e, index)))
         mode = Mode.NONE
         drawPointerId = -1
@@ -738,14 +703,40 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
                 hovering = true
                 hoverX = e.x
                 hoverY = e.y
+                quick.hover(e, hovering)
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
                 lastPenNear = e.eventTime
                 hovering = false
+                quick.penLeft()
             }
         }
         invalidate()
         return true
+    }
+
+    // ------------------------------------------------------------ quick tools (UI-01 stage 4)
+
+    private val quick =
+        QuickToolsGestures(this) { x, y -> callbacks.onQuickTools(x, y) }.apply {
+            onLongPressFired = { mode = Mode.IGNORE } // the rest of this touch doesn't pan
+            penNear = { hovering || !QuickTools.longPressAllowed(false, msSincePen(SystemClock.uptimeMillis())) }
+        }
+    var quickTools: Boolean
+        get() = quick.enabled
+        set(value) {
+            quick.enabled = value
+        }
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        val button =
+            e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
+                e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE
+        if (button && isPen(e, 0)) {
+            quick.hover(e, hovering)
+            return true
+        }
+        return super.onGenericMotionEvent(e)
     }
 
     companion object {
@@ -757,6 +748,7 @@ class DrawingView(context: Context, private val callbacks: Callbacks) : View(con
         private const val TAP_TIMEOUT_MS = 250L
         private const val HOLD_MS = 500L
         private const val OPAQUE = 255
+        private const val FINGER_PRESSURE = 0.6f
         private const val MIN_SCALE = 0.05f
         private const val MAX_SCALE = 40f
     }

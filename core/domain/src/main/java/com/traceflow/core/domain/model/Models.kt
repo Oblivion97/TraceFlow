@@ -41,6 +41,11 @@ data class BrushSettings(
     val color: Int = 0xFF000000.toInt(),
     /** 0..1, applied to the whole stroke so overlaps don't darken. */
     val opacity: Float = 1f,
+    /**
+     * 0..1, how much ink one pass lays down (B-01). Below 1 the stroke is painted as stamps, so a light
+     * pass stays light and going over it again builds the tone up; [opacity] still caps one stroke.
+     */
+    val flow: Float = 1f,
     /** 0 = raw input, 10 = heaviest smoothing. */
     val stabilizer: Int = 3,
     val pressureCurve: PressureCurveKind = PressureCurveKind.LINEAR,

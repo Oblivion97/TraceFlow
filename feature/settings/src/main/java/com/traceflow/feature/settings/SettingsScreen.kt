@@ -2,7 +2,6 @@ package com.traceflow.feature.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -50,8 +45,13 @@ import com.traceflow.ui.glass.GlassAurora
 import com.traceflow.ui.glass.GlassCircleButton
 import com.traceflow.ui.glass.GlassPanel
 import com.traceflow.ui.glass.LargeTitle
+import com.traceflow.ui.glass.LiquidSegmented
+import com.traceflow.ui.glass.LiquidSlider
+import com.traceflow.ui.glass.LiquidSwitch
 import com.traceflow.ui.glass.LocalBackdrop
 import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.liquidClickable
+import com.traceflow.ui.glass.liquidToggleable
 import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import kotlin.math.roundToInt
@@ -179,6 +179,11 @@ private fun PenSection(
         Toggle("Hover preview", "Show the brush outline while the pen hovers.", s.hoverPreview) { v ->
             onChange { it.copy(hoverPreview = v) }
         }
+        Toggle(
+            "Quick tools",
+            "Hover the S Pen and press its button, or long-press with a finger, for brushes and colours right there.",
+            s.quickTools,
+        ) { v -> onChange { it.copy(quickTools = v) } }
         Choice(
             "Palm rejection",
             PalmRejection.entries,
@@ -256,15 +261,14 @@ private fun Toggle(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Switch) { onChecked(!checked) }
+            .liquidToggleable(checked) { onChecked(it) }
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowLabel(title, hint, Modifier.weight(1f).padding(end = 16.dp))
-        Switch(
+        LiquidSwitch(
             checked = checked,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent, checkedThumbColor = TfColors.OnAccent),
         )
     }
 }
@@ -283,6 +287,16 @@ private fun <T> Choice(
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
         RowLabel(title, hint)
         Spacer(Modifier.padding(top = 10.dp))
+        // A few options: Apple-style segmented control with a sliding lens. Many: wrapping pills.
+        if (options.size <= SEGMENTED_MAX) {
+            LiquidSegmented(
+                options.map(label),
+                options.indexOf(selected),
+                { onSelect(options[it]) },
+                Modifier.fillMaxWidth(),
+            )
+            return@Column
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
                 val on = option == selected
@@ -295,7 +309,7 @@ private fun <T> Choice(
                             .clip(RoundedCornerShape(50))
                             .background(if (on) TfColors.Accent else TfColors.PanelHigh)
                             .semantics { this.selected = on }
-                            .clickable(role = Role.RadioButton) { onSelect(option) }
+                            .liquidClickable(role = Role.RadioButton) { onSelect(option) }
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                 )
             }
@@ -316,17 +330,13 @@ private fun StepSlider(
             RowLabel(title, hint, Modifier.weight(1f))
             Text("$value", style = MaterialTheme.typography.titleMedium, color = TfColors.Text)
         }
-        Slider(
+        LiquidSlider(
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = range.last - range.first - 1,
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = TfColors.Accent,
-                    activeTrackColor = TfColors.Accent,
-                    inactiveTrackColor = TfColors.PanelHighest,
-                ),
         )
     }
 }
+
+private const val SEGMENTED_MAX = 4

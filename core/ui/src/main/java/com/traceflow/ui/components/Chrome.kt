@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.traceflow.ui.glass.GlassPanel
+import com.traceflow.ui.glass.liquidPress
 import com.traceflow.ui.theme.TfColors
 
 /** Floating Liquid Glass panel used for every piece of chrome. */
@@ -80,12 +83,14 @@ fun ToolButton(
             else -> TfColors.Text
         }
     val bg = lens
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
+            .liquidPress(source)
             .size(size)
             .clip(CircleShape)
             .background(bg)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (selected) stateDescription = "Selected" },
         contentAlignment = Alignment.Center,
     ) {

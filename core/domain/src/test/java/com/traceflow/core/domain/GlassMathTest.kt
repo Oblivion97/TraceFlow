@@ -25,7 +25,8 @@ class GlassMathTest {
         assertTrue(s.x > 0f && s.x < 1f)
         var p = Pt(0f, 0f)
         repeat(200) { p = GlassMath.smooth(p, Pt(1f, 1f)) }
-        assertEquals(1f, p.x, 1e-3f)
+        // It settles within the dead band rather than creeping on forever.
+        assertEquals(1f, p.x, GlassMath.DEAD_BAND)
     }
 
     @Test

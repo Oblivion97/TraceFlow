@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.traceflow.core.domain.GlassMath
 import com.traceflow.core.domain.Pt
 import kotlin.math.PI
@@ -38,7 +40,10 @@ val LocalGlassLight = staticCompositionLocalOf<State<Offset>> { mutableStateOf(O
 fun rememberGlassLight(): State<Offset> {
     val context = LocalContext.current
     val tilt = remember { mutableStateOf<Offset?>(null) }
-    DisposableEffect(context) {
+
+    @Suppress("DEPRECATION")
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(context, lifecycle) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = sm?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
         val rotation = FloatArray(9)
@@ -52,7 +57,8 @@ fun rememberGlassLight(): State<Offset> {
                     val target = GlassMath.lightFromTilt(pitch = angles[1], roll = angles[2])
                     val prev = tilt.value?.let { Pt(it.x, it.y) } ?: target
                     val next = GlassMath.smooth(prev, target)
-                    tilt.value = Offset(next.x, next.y)
+                    // Unchanged (dead band) means no state write, so the glass doesn't redraw.
+                    if (next != prev || tilt.value == null) tilt.value = Offset(next.x, next.y)
                 }
 
                 override fun onAccuracyChanged(
@@ -60,8 +66,21 @@ fun rememberGlassLight(): State<Offset> {
                     accuracy: Int,
                 ) = Unit
             }
-        if (sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        onDispose { sm?.unregisterListener(listener) }
+        // Listen only while the app is on screen.
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME ->
+                        if (sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                    Lifecycle.Event.ON_PAUSE -> sm?.unregisterListener(listener)
+                    else -> Unit
+                }
+            }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            sm?.unregisterListener(listener)
+        }
     }
     val hasSensor =
         remember(context) {

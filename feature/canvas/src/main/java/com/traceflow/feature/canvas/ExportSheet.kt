@@ -2,7 +2,6 @@ package com.traceflow.feature.canvas
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +35,10 @@ import com.traceflow.core.domain.ExportFormat
 import com.traceflow.core.domain.model.LayerType
 import com.traceflow.ui.components.checkerboard
 import com.traceflow.ui.glass.GlassDialog
+import com.traceflow.ui.glass.LiquidSwitch
+import com.traceflow.ui.glass.LocalGlassDialogClose
+import com.traceflow.ui.glass.liquidClickable
+import com.traceflow.ui.glass.liquidToggleable
 import com.traceflow.ui.theme.TfColors
 
 /**
@@ -58,6 +59,7 @@ fun ExportSheet(
     val hiddenRefs = state.layers.count { it.type == LayerType.REFERENCE && it.excludeFromExport }
 
     GlassDialog(onDismissRequest = onDismiss) {
+        val close = LocalGlassDialogClose.current
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Export", style = MaterialTheme.typography.titleLarge, color = TfColors.Text)
             Box(
@@ -82,7 +84,10 @@ fun ExportSheet(
                     FormatChip(f, selected = f == format, modifier = Modifier.weight(1f)) { format = f }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.liquidToggleable(clear, enabled = format == ExportFormat.PNG) { transparent = it },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text("Transparent background", style = MaterialTheme.typography.bodyLarge, color = TfColors.Text)
                     Text(
@@ -91,12 +96,7 @@ fun ExportSheet(
                         color = TfColors.TextMuted,
                     )
                 }
-                Switch(
-                    checked = clear,
-                    onCheckedChange = { transparent = it },
-                    enabled = format == ExportFormat.PNG,
-                    colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
-                )
+                LiquidSwitch(checked = clear, onCheckedChange = null, enabled = format == ExportFormat.PNG)
             }
             if (hiddenRefs > 0) {
                 Text(
@@ -108,11 +108,11 @@ fun ExportSheet(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { close(onDismiss) },
                     modifier = Modifier.weight(1f),
                 ) { Text("Cancel", color = TfColors.TextMuted) }
                 Button(
-                    onClick = { onExport(format, clear) },
+                    onClick = { close { onExport(format, clear) } },
                     colors =
                         ButtonDefaults.buttonColors(
                             containerColor = TfColors.Accent,
@@ -137,7 +137,7 @@ private fun FormatChip(
         modifier
             .clip(shape)
             .background(if (selected) TfColors.AccentSoft else TfColors.LensFill)
-            .clickable(onClick = onClick)
+            .liquidClickable(onClick = onClick)
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected

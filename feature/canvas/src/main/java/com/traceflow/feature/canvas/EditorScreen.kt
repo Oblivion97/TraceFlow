@@ -10,14 +10,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,8 +55,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ZoomOutMap
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +72,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +81,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.traceflow.core.domain.model.DockSide
@@ -90,14 +93,22 @@ import com.traceflow.ui.components.ColorDot
 import com.traceflow.ui.components.ToolButton
 import com.traceflow.ui.glass.GlassCircleButton
 import com.traceflow.ui.glass.GlassMenuItem
+import com.traceflow.ui.glass.Liquid
 import com.traceflow.ui.glass.LocalBackdrop
 import com.traceflow.ui.glass.MorphPopup
 import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import java.util.Locale
 
 private val EdgeGap = 12.dp
+private val BarSpring =
+    spring(
+        dampingRatio = 0.75f,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
 
 /** Below this width (phones in portrait) panels stack instead of sitting side by side. */
 private const val COMPACT_WIDTH_DP = 600
@@ -135,7 +146,15 @@ fun EditorScreen(
     val workspaceArgb = TfColors.Workspace.toArgb()
     val lite = state.settings.uiMode == UiMode.LITE
 
-    val callbacks = remember(vm) { canvasCallbacks(vm) { drawingView } }
+    var quickAt by remember { mutableStateOf<Offset?>(null) }
+    var quickOpen by remember { mutableStateOf(false) }
+    val callbacks =
+        remember(vm) {
+            canvasCallbacks(vm, { drawingView }) { x, y ->
+                quickAt = Offset(x, y)
+                quickOpen = true
+            }
+        }
 
     LaunchedEffect(state.transforming) {
         if (state.transforming) drawingView?.revealTransform()
@@ -148,6 +167,7 @@ fun EditorScreen(
             CanvasHost(state, vm, callbacks, accentArgb, workspaceArgb) { drawingView = it }
         }
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            quickAt?.let { at -> QuickToolsAnchor(at, quickOpen, state, vm) { quickOpen = false } }
             // Chrome fades away while a stroke is in progress so nothing covers the line.
             val chrome = !state.isDrawing && !state.transforming
 
@@ -230,8 +250,8 @@ fun EditorScreen(
 
             AnimatedVisibility(
                 visible = chrome && state.showLayers,
-                enter = fadeIn() + slideInHorizontally { it / 4 },
-                exit = fadeOut() + slideOutHorizontally { it / 4 },
+                enter = Liquid.enter,
+                exit = Liquid.exit,
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
@@ -267,9 +287,7 @@ fun EditorScreen(
 
             TransformChrome(state.transforming, vm, Modifier.align(Alignment.BottomCenter))
 
-            state.floating?.let { img ->
-                FloatingReference(img, onSample = vm::sampleFloating, onClose = vm::closeFloating)
-            }
+            FloatingWindow(state, vm)
 
             if (state.busy) {
                 ChromePanel(Modifier.align(Alignment.Center)) {
@@ -339,6 +357,7 @@ private fun CanvasHost(
             view.sideButtonAction = state.settings.sideButton
             view.palmRejection = state.settings.palmRejection
             view.hoverPreview = state.settings.hoverPreview
+            view.quickTools = state.settings.quickTools
             view.holdToSnap = state.settings.holdToSnap
             view.lowLatency = state.settings.lowLatencyInk
             view.drawingSound = state.settings.drawingSound
@@ -354,6 +373,7 @@ private fun CanvasHost(
 private fun canvasCallbacks(
     vm: EditorViewModel,
     view: () -> DrawingView?,
+    onQuickTools: (Float, Float) -> Unit,
 ) = object : DrawingView.Callbacks {
     override fun onStrokeStart() = vm.onStrokeStart()
 
@@ -375,6 +395,11 @@ private fun canvasCallbacks(
         x: Float,
         y: Float,
     ) = vm.fillAt(x, y)
+
+    override fun onQuickTools(
+        x: Float,
+        y: Float,
+    ) = onQuickTools(x, y)
 }
 
 /**
@@ -489,7 +514,7 @@ private fun ColorPalette(
                         modifier =
                             Modifier
                                 .clip(CircleShape)
-                                .clickable { onPick(c) }
+                                .liquidClickable { onPick(c) }
                                 .semantics { contentDescription = "Use colour ${colorToHex(c)}" },
                     )
                 }
@@ -525,7 +550,7 @@ private fun LayerStrip(
                             if (active) TfColors.Accent else TfColors.Hairline,
                             thumbShape,
                         )
-                        .clickable { onSelect(l.id) }
+                        .liquidClickable { onSelect(l.id) }
                         .semantics { contentDescription = l.name + if (active) ", selected" else "" },
                 ) {
                     state.thumbnails[l.id]?.let {
@@ -577,17 +602,19 @@ private fun BrushControls(
     }
     val panels: @Composable () -> Unit = {
         val fill = state.tool == Tool.FILL
-        AnimatedVisibility(showPanel && fill, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showPanel && fill, enter = Liquid.enter, exit = Liquid.exit) {
             FillPanel(state.fill, vm::setFillOptions)
         }
-        AnimatedVisibility(showPanel && !fill, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showPanel && !fill, enter = Liquid.enter, exit = Liquid.exit) {
             BrushPanel(
                 size = state.brush.size,
                 opacity = state.brush.opacity,
+                flow = state.brush.flow,
                 stabilizer = state.brush.stabilizer,
                 curve = state.brush.pressureCurve,
                 onSize = vm::setBrushSize,
                 onOpacity = vm::setBrushOpacity,
+                onFlow = vm::setBrushFlow,
                 onStabilizer = vm::setStabilizer,
                 onCurve = vm::setPressureCurve,
             )
@@ -615,8 +642,9 @@ private fun TransformChrome(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        // Springs up into place, like a glass sheet.
+        enter = fadeIn() + slideInVertically(BarSpring) { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 3 },
         modifier = modifier.safeDrawingPadding(),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -658,17 +686,18 @@ private fun TransformBar(
             BarDivider()
             ToolButton(Icons.Rounded.Close, "Cancel transform", onCancel)
             Spacer(Modifier.width(4.dp))
-            Button(
-                onClick = onDone,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = TfColors.Accent,
-                        contentColor = TfColors.OnAccent,
-                    ),
+            // Done: the accent gradient capsule, the one bright thing in the bar.
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Brush.horizontalGradient(listOf(TfColors.Accent, TfColors.AccentEnd)))
+                    .liquidClickable(onClick = onDone)
+                    .padding(horizontal = 18.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Check, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Check, null, tint = TfColors.OnAccent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Done")
+                Text("Done", style = MaterialTheme.typography.labelLarge, color = TfColors.OnAccent)
             }
         }
     }
@@ -680,7 +709,7 @@ private fun Chrome(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) { content() }
+    AnimatedVisibility(visible = visible, enter = Liquid.enter, exit = Liquid.exit, modifier = modifier) { content() }
 }
 
 private tailrec fun Context.findActivity(): Activity? =
@@ -692,3 +721,16 @@ private tailrec fun Context.findActivity(): Activity? =
 
 /** Used by previews and the colour dot. */
 fun colorToHex(c: Int) = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and c)
+
+/** The floating reference window swells open from where you tapped and shrinks away when closed. */
+@Composable
+private fun FloatingWindow(
+    state: EditorUiState,
+    vm: EditorViewModel,
+) {
+    var last by remember { mutableStateOf(state.floating) }
+    if (state.floating != null) last = state.floating
+    AnimatedVisibility(state.floating != null, enter = Liquid.enter, exit = Liquid.exit) {
+        last?.let { img -> FloatingReference(img, onSample = vm::sampleFloating, onClose = vm::closeFloating) }
+    }
+}

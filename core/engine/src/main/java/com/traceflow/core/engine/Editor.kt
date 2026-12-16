@@ -12,6 +12,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import com.traceflow.core.domain.FillRegion
+import com.traceflow.core.domain.FlowMath
 import com.traceflow.core.domain.Pt
 import com.traceflow.core.domain.Shape
 import com.traceflow.core.domain.ShapeRecognizer
@@ -383,7 +384,8 @@ class Editor(
         if (!layer.props.visible) return "Layer is hidden"
         if (layer.props.locked) return "Layer is locked"
         val eraser = forceEraser || brush.kind == BrushKind.ERASER
-        val effective = if (forceEraser) brush.copy(kind = BrushKind.ERASER, opacity = 1f) else brush
+        // The side-button eraser always erases fully: the current brush's opacity and flow don't apply.
+        val effective = if (forceEraser) brush.copy(kind = BrushKind.ERASER, opacity = 1f, flow = 1f) else brush
         val s = LiveStroke(layer, effective, eraser)
         stabilizer = Stabilizer(brush.stabilizer)
         val sp = stabilizer.add(p)
@@ -465,6 +467,7 @@ class Editor(
         val s = liveStroke ?: return
         // A snapped shape is already final; the lift point must not add a tail to it.
         if (end != null && snap == null) stabilizer.finish(end).forEach { brushEngine.extend(s, it) }
+        brushEngine.finish(s)
         snap = null
         liveStroke = null
         if (s.isEmpty()) return
@@ -576,7 +579,11 @@ class Editor(
         // The stabilizer makes the committed line trail the pen. In the preview, bridge from the
         // smoothed end to where the nib really is (then the prediction) so ink stays under the pen;
         // pen-up still commits the smoothed line.
-        val tail = if (snap == null) listOfNotNull(rawPoints.lastOrNull()) + predicted else emptyList()
+        // Stamped (low-flow) strokes bridge to the real nib but skip the prediction: predicted stamps would
+        // be faint ink that appears and then vanishes.
+        val stamped = FlowMath.usesStamps(s.brush.kind, s.brush.flow)
+        val ahead = if (stamped) emptyList() else predicted
+        val tail = if (snap == null) listOfNotNull(rawPoints.lastOrNull()) + ahead else emptyList()
         return LivePreview.of(s, tail, alpha, width, height)
     }
 

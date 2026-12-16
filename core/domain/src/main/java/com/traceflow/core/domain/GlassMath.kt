@@ -1,6 +1,7 @@
 package com.traceflow.core.domain
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.min
 
@@ -12,6 +13,9 @@ object GlassMath {
     /** How far the phone must tilt (radians) to move the light from the centre to an edge. */
     private const val FULL_TILT = 0.6f
     private const val SMOOTHING = 0.18f
+
+    /** Movements smaller than this are sensor noise on a still phone; ignoring them lets the glass rest. */
+    const val DEAD_BAND = 0.004f
 
     /**
      * Light position from the phone's tilt: tilting right moves the light right, tilting the top away
@@ -30,7 +34,10 @@ object GlassMath {
     fun smooth(
         prev: Pt,
         target: Pt,
-    ): Pt = Pt(prev.x + (target.x - prev.x) * SMOOTHING, prev.y + (target.y - prev.y) * SMOOTHING)
+    ): Pt {
+        if (abs(target.x - prev.x) < DEAD_BAND && abs(target.y - prev.y) < DEAD_BAND) return prev
+        return Pt(prev.x + (target.x - prev.x) * SMOOTHING, prev.y + (target.y - prev.y) * SMOOTHING)
+    }
 
     /** Angle (degrees) from a panel's centre to the light, 0 = light straight above. */
     fun rimAngle(

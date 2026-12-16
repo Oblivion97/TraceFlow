@@ -1,26 +1,21 @@
 package com.traceflow.ui.glass
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,80 +26,191 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.traceflow.core.domain.MorphMath
 import com.traceflow.ui.theme.TfColors
-import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
- * A glass control that morphs open: it starts exactly over its button ([collapsed] across) and grows
- * into a panel on a spring, then shrinks back into the button when closed, like Apple's glass menus.
- * Place it inside the same Box as the button; [alignment] pins the corner it grows from.
+ * A glass control that morphs open like a drop of water: the glass stretches out of its button (width
+ * leading, height following), swells a touch as the spring overshoots, and settles; closing draws it
+ * back into the same button, where it fades into the real button so nothing pops.
+ *
+ * Smoothness: the panel is laid out once at its final size and the growing shape is only a clip outline
+ * on the GPU with a hardware shadow, so a frame costs no re-layout and no blur. Call it inside the Box
+ * that holds the button.
  */
 @Composable
-fun MorphPopup(
+fun BoxScope.MorphPopup(
     open: Boolean,
     onDismiss: () -> Unit,
     alignment: Alignment,
-    collapsed: Dp,
+    @Suppress("UNUSED_PARAMETER") collapsed: Dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var anchor by remember { mutableStateOf(Rect.Zero) }
+    // An invisible twin of the button that reports where it is.
+    Box(Modifier.matchParentSize().onGloballyPositioned { anchor = it.boundsInWindow() })
+
     var shown by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
         if (open) {
             shown = true
-            delay(FRAME_MS) // let the collapsed shape draw once, so the growth is visible
-            expanded = true
+            progress.animateTo(1f, spring(MorphMath.OPEN_DAMPING, MorphMath.OPEN_STIFFNESS))
         } else if (shown) {
-            expanded = false
-            delay(CLOSE_MS)
+            progress.animateTo(0f, spring(MorphMath.CLOSE_DAMPING, MorphMath.CLOSE_STIFFNESS))
             shown = false
         }
     }
     if (!shown) return
-    val corner by animateDpAsState(if (expanded) 28.dp else collapsed / 2, MorphSpringDp, label = "corner")
-    val contentAlpha by animateFloatAsState(if (expanded) 1f else 0f, tween(if (expanded) 220 else 90), label = "fade")
-    // The popup window is padded so the soft shadow isn't cut off square; the offset cancels the padding.
-    val pad = with(LocalDensity.current) { SHADOW_ROOM.roundToPx() }
-    val horizontal = if (alignment == Alignment.TopStart || alignment == Alignment.BottomStart) -pad else pad
-    val vertical = if (alignment == Alignment.BottomEnd || alignment == Alignment.BottomStart) pad else -pad
+
+    val top = alignment == Alignment.TopEnd || alignment == Alignment.TopStart || alignment == Alignment.TopCenter
+    val end = alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd || alignment == Alignment.CenterEnd
+    val placed = remember { PanelPlacement() }
+    val fill = TfColors.GlassFrost
+    val rim = TfColors.GlassRim
+    val rimSoft = TfColors.GlassRimSoft
+    val shadow = TfColors.GlassShadow
+    val density = LocalDensity.current
+    val corner = with(density) { 28.dp.toPx() }
+    val elevation = with(density) { 18.dp.toPx() }
+
     Popup(
-        alignment = alignment,
-        offset = IntOffset(horizontal, vertical),
+        popupPositionProvider = WholeWindow,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        // A popup is its own window: its glass frosts rather than bending the screen behind.
         CompositionLocalProvider(LocalBackdrop provides null) {
-            GlassPanel(
+            Box(
                 Modifier
-                    .padding(SHADOW_ROOM)
-                    .animateContentSize(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)),
-                shape = RoundedCornerShape(corner),
+                    .fillMaxSize()
+                    .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                    .layout { measurable, constraints ->
+                        val panel = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        val pos =
+                            MorphMath.place(
+                                anchor.left, anchor.top, anchor.right, anchor.bottom,
+                                panel.width.toFloat(), panel.height.toFloat(),
+                                fromTop = top, fromEnd = end,
+                                maxW = constraints.maxWidth.toFloat(), maxH = constraints.maxHeight.toFloat(),
+                            )
+                        placed.x = pos.x
+                        placed.y = pos.y
+                        layout(
+                            constraints.maxWidth,
+                            constraints.maxHeight,
+                        ) { panel.place(pos.x.roundToInt(), pos.y.roundToInt()) }
+                    },
             ) {
-                if (expanded) {
-                    Column(Modifier.alpha(contentAlpha).width(IntrinsicSize.Max).padding(8.dp), content = content)
-                } else {
-                    Box(Modifier.size(collapsed))
-                }
+                Column(
+                    Modifier
+                        .graphicsLayer {
+                            val p = progress.value
+                            val button = placed.buttonIn(anchor)
+                            val r = MorphMath.morphRect(button, size.width, size.height, p)
+                            val radius = MorphMath.lerp((button[3] - button[1]) / 2f, corner, p.coerceIn(0f, 1f))
+                            shape = MorphShape(r, radius)
+                            clip = true
+                            alpha = MorphMath.bodyAlpha(p)
+                            shadowElevation = elevation * p.coerceIn(0f, 1f)
+                            ambientShadowColor = shadow
+                            spotShadowColor = shadow
+                            val s = MorphMath.swell(p)
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin =
+                                TransformOrigin(if (end) 1f else 0f, if (top) 0f else 1f)
+                        }.drawBehind {
+                            val p = progress.value
+                            val button = placed.buttonIn(anchor)
+                            val r = MorphMath.morphRect(button, size.width, size.height, p)
+                            val cr = MorphMath.lerp((button[3] - button[1]) / 2f, corner, p.coerceIn(0f, 1f))
+                            val rr = RoundRect(r[0], r[1], r[2], r[3], CornerRadius(cr))
+                            val outline = Path().apply { addRoundRect(rr) }
+                            drawPath(outline, fill)
+                            // Specular rim: bright on top, soft below.
+                            drawPath(
+                                outline,
+                                Brush.verticalGradient(listOf(rim, rimSoft.copy(alpha = 0.15f), rimSoft)),
+                                style = Stroke(1.2.dp.toPx()),
+                            )
+                        }
+                        // Taps on the panel itself aren't "outside".
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .width(IntrinsicSize.Max)
+                        .padding(8.dp)
+                        .graphicsLayer {
+                            val a = MorphMath.contentAlpha(progress.value)
+                            alpha = a
+                            translationY = (1f - a) * MorphMath.CONTENT_RISE_DP * density.density * (if (top) -1 else 1)
+                        },
+                    content = content,
+                )
             }
         }
     }
 }
 
-private val MorphSpringDp = spring<Dp>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-private val SHADOW_ROOM = 18.dp
-private const val FRAME_MS = 16L
-private const val CLOSE_MS = 260L
+/** Where the open panel was placed, so the button's rectangle can be expressed inside it. */
+private class PanelPlacement {
+    var x = 0f
+    var y = 0f
+
+    fun buttonIn(anchor: Rect) = floatArrayOf(anchor.left - x, anchor.top - y, anchor.right - x, anchor.bottom - y)
+}
+
+/** The morphing glass outline: a rounded rectangle somewhere inside the panel's bounds. */
+private class MorphShape(
+    private val r: FloatArray,
+    private val corner: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline = Outline.Rounded(RoundRect(r[0], r[1], r[2], r[3], CornerRadius(corner)))
+}
+
+/** Places the popup over the whole window, so its coordinates are the window's. */
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = IntOffset.Zero
+}
 
 /** A row in a glass menu: icon, label and an optional switch. */
 @Composable
@@ -114,22 +220,29 @@ fun GlassMenuItem(
     onClick: () -> Unit,
     checked: Boolean? = null,
     color: Color = TfColors.Text,
+    iconAlpha: Float = 1f,
 ) {
     Row(
         Modifier
-            .clickable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
+            .then(
+                if (checked != null) {
+                    // One switch for TalkBack: label plus on/off.
+                    Modifier.liquidToggleable(checked) { onClick() }
+                } else {
+                    Modifier.liquidClickable(role = Role.Button, onClick = onClick)
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(21.dp))
+        Icon(icon, null, tint = color.copy(alpha = color.alpha * iconAlpha), modifier = Modifier.size(21.dp))
         Spacer(Modifier.width(14.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
         if (checked != null) {
             Spacer(Modifier.width(12.dp))
-            Switch(
+            LiquidSwitch(
                 checked = checked,
                 onCheckedChange = null,
-                colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
             )
         }
     }

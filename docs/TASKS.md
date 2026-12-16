@@ -68,10 +68,11 @@ Gate: inking feels as fast as Samsung Notes side by side.
 - [x] **P2-08 Settings screen** — Theme, finger drawing default, autosave interval, default canvas size.
 
 ## UI — Liquid Glass (owner-approved concept, 2026-12-16)
-- [ ] **UI-01 Liquid Glass interface** — Stages 1–2 done (glass engine, light/dark glass theme, Library,
+- [x] **UI-01 Liquid Glass interface** — Stages 1–4 done (glass engine, light/dark glass theme, Library,
   Settings, dialogs; editor top bar with title capsule, morphing menu and colour palette, layer strip; see
-  `docs/changelog/UI-01.md`). Next (stage 3): glass transform bar and handles, colour wheel + HEX/HSB, export
-  sheet, trace-photo setup, gallery search. Later: quick tools popover (stage 4); Phase 2B/3/4/5 features
+  `docs/changelog/UI-01.md`). Stage 3 added gallery search, trace set-up, export sheet (PNG/JPG), colour wheel + HEX.
+  Stage 4 added quick tools (S Pen hover button / long-press) and liquid motion everywhere.
+  Remaining: device check and tester PASS; Phase 2B/3/4/5 features
   shown in the mockups come with their phases.
 
 ## Phase 2B — Brushes (plan: `docs/plans/brushes.md`)
@@ -80,12 +81,17 @@ matches Samsung Notes on the S26 Ultra.
 
 - [ ] **B-01 Stamp engine** — all brushes drawn as dabs; spacing, flow vs opacity, seeded jitter; works with
   the low-latency overlay. Low flow builds up over repeated passes; latency unchanged on device.
+  *Built 2026-12-17 (`docs/changelog/B-01.md`); flow stamps done, jitter comes with B-03 tips. Awaiting device
+  check.* Tester: **PASS** (round 4, `docs/qa/B-01.md`).
 - [ ] **B-02 Dynamics** — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
 - [ ] **B-03 Tips and paper grain** — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
 - [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
   technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.
 - [ ] **B-05 Dry painting set** — round, flat, bristle, gouache, acrylic, palette knife, airbrushes, spray.
 - [ ] **B-06 Brush library UI** — categories, live previews, favourites, recents, per-brush memory, Flow slider.
+- [ ] **B-08 Translucent eraser fix** — QA O1: at Flow 100 % an eraser below full opacity over-erases where its
+  round segment ends overlap (30 % opacity removes ~83 %). Erase one stroke as a single pass at its opacity,
+  matching Flow < 100 %. Un-ignore the O1 test.
 - [ ] **B-07 Wet media** (after P3-01) — smudge/blender, watercolour wet edges, colour pickup.
 
 ## Phase 3 — Pro tools

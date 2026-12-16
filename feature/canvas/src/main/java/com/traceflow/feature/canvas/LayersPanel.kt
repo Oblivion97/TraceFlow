@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -38,18 +38,13 @@ import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +63,11 @@ import com.traceflow.core.domain.model.LayerProps
 import com.traceflow.core.domain.model.LayerType
 import com.traceflow.ui.components.ChromePanel
 import com.traceflow.ui.components.checkerboard
+import com.traceflow.ui.glass.GlassAlert
+import com.traceflow.ui.glass.GlassMenuItem
+import com.traceflow.ui.glass.LiquidSlider
+import com.traceflow.ui.glass.MorphPopup
+import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.theme.TfColors
 
 @Composable
@@ -145,15 +145,15 @@ fun LayersPanel(
 
     renaming?.let { layer ->
         var text by remember(layer.id) { mutableStateOf(layer.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            containerColor = TfColors.GlassFrost,
-            shape = RoundedCornerShape(30.dp),
-            title = { Text("Rename layer") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { onRename(layer.id, text); renaming = null }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
-        )
+        GlassAlert(
+            title = "Rename layer",
+            onDismiss = { renaming = null },
+            confirmLabel = "Rename",
+            onConfirm = {
+                onRename(layer.id, text)
+                renaming = null
+            },
+        ) { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) }
     }
 }
 
@@ -194,7 +194,7 @@ private fun LayerRow(
             .clip(shape)
             .background(bg)
             .then(if (active) Modifier.border(1.dp, TfColors.Accent.copy(alpha = 0.7f), shape) else Modifier)
-            .clickable(onClick = onSelect)
+            .liquidClickable(onClick = onSelect)
             .animateContentSize()
             .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
     ) {
@@ -239,12 +239,7 @@ private fun LayerRow(
             )
             Box {
                 SmallIcon(Icons.Rounded.MoreVert, "Layer options", TfColors.TextMuted) { menu = true }
-                DropdownMenu(
-                    expanded = menu,
-                    onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = TfColors.GlassFrost,
-                ) {
+                MorphPopup(menu, onDismiss = { menu = false }, alignment = Alignment.TopEnd, collapsed = 36.dp) {
                     LayerMenuItem("Move up", Icons.Rounded.KeyboardArrowUp) { menu = false; onUp() }
                     LayerMenuItem("Move down", Icons.Rounded.KeyboardArrowDown) { menu = false; onDown() }
                     LayerMenuItem("Move, scale or rotate", Icons.Rounded.OpenWith) { menu = false; onTransform() }
@@ -279,19 +274,13 @@ private fun LayerRow(
                 modifier = Modifier.padding(start = 2.dp, end = 10.dp, top = 2.dp),
             ) {
                 Text("Opacity", style = MaterialTheme.typography.labelMedium, color = TfColors.TextMuted)
-                Slider(
+                LiquidSlider(
                     value = sliderValue,
                     onValueChange = {
                         sliderValue = it
                         onOpacity(it, false)
                     },
                     onValueChangeFinished = { onOpacity(sliderValue, true) },
-                    colors =
-                        SliderDefaults.colors(
-                            thumbColor = TfColors.Accent,
-                            activeTrackColor = TfColors.Accent,
-                            inactiveTrackColor = TfColors.PanelHighest,
-                        ),
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
                 Text(
@@ -373,10 +362,12 @@ private fun LayerMenuItem(
     icon: ImageVector?,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(text) },
-        // Keep labels aligned when an item has no icon.
-        leadingIcon = { if (icon != null) Icon(icon, null) else Spacer(Modifier.size(24.dp)) },
-        onClick = onClick,
+    // Keep labels aligned when an item has no icon.
+    GlassMenuItem(
+        text,
+        icon ?: Icons.Rounded.Circle,
+        onClick,
+        color = TfColors.Text,
+        iconAlpha = if (icon == null) 0f else 1f,
     )
 }

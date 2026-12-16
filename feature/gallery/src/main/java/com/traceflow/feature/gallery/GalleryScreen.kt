@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,19 +41,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,13 +88,21 @@ import com.traceflow.core.domain.TraceOptions
 import com.traceflow.core.domain.model.CANVAS_PRESETS
 import com.traceflow.core.domain.model.CanvasPreset
 import com.traceflow.ui.components.TraceFlowLogo
+import com.traceflow.ui.glass.GlassAlert
 import com.traceflow.ui.glass.GlassAurora
 import com.traceflow.ui.glass.GlassCircleButton
 import com.traceflow.ui.glass.GlassDialog
+import com.traceflow.ui.glass.GlassMenuItem
 import com.traceflow.ui.glass.GlassPanel
 import com.traceflow.ui.glass.LargeTitle
+import com.traceflow.ui.glass.LiquidSlider
+import com.traceflow.ui.glass.LiquidSwitch
 import com.traceflow.ui.glass.LocalBackdrop
+import com.traceflow.ui.glass.LocalGlassDialogClose
+import com.traceflow.ui.glass.MorphPopup
 import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.liquidClickable
+import com.traceflow.ui.glass.liquidToggleable
 import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import java.io.File
@@ -265,7 +265,7 @@ private fun ActionCard(
             Brush.linearGradient(listOf(TfColors.LensFill, TfColors.LensFill))
         }
     GlassPanel(modifier.heightIn(min = 120.dp), shape = RoundedCornerShape(26.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().liquidClickable(onClick = onClick).padding(16.dp)) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
                 Icon(
                     icon,
@@ -334,7 +334,7 @@ private fun ProjectCard(
                 .shadow(10.dp, shape, ambientColor = TfColors.GlassShadow, spotColor = TfColors.GlassShadow)
                 .clip(shape)
                 .background(TfColors.Paper)
-                .clickable(onClick = onOpen),
+                .liquidClickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
             thumb?.let {
@@ -370,22 +370,15 @@ private fun ProjectCard(
                 IconButton(onClick = {
                     menu = true
                 }) { Icon(Icons.Rounded.MoreHoriz, "Options for ${p.name}", tint = TfColors.TextMuted) }
-                DropdownMenu(
-                    expanded = menu,
-                    onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = TfColors.GlassFrost,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                        onClick = { menu = false; renaming = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = TfColors.Danger) },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = TfColors.Danger) },
-                        onClick = { menu = false; confirmDelete = true },
-                    )
+                MorphPopup(menu, onDismiss = { menu = false }, alignment = Alignment.BottomEnd, collapsed = 48.dp) {
+                    GlassMenuItem("Rename", Icons.Rounded.Edit, {
+                        menu = false
+                        renaming = true
+                    })
+                    GlassMenuItem("Delete", Icons.Rounded.Delete, {
+                        menu = false
+                        confirmDelete = true
+                    }, color = TfColors.Danger)
                 }
             }
         }
@@ -393,29 +386,27 @@ private fun ProjectCard(
 
     if (renaming) {
         var text by remember { mutableStateOf(p.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            containerColor = TfColors.GlassFrost,
-            shape = RoundedCornerShape(30.dp),
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { renaming = false; vm.rename(p.file, text) }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
-        )
+        GlassAlert(
+            title = "Rename",
+            onDismiss = { renaming = false },
+            confirmLabel = "Rename",
+            onConfirm = {
+                renaming = false
+                vm.rename(p.file, text)
+            },
+        ) { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) }
     }
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            containerColor = TfColors.GlassFrost,
-            shape = RoundedCornerShape(30.dp),
-            title = { Text("Delete “${p.name}”?") },
-            text = { Text("This can't be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmDelete = false; vm.delete(p.file) },
-                ) { Text("Delete", color = TfColors.Danger) }
+        GlassAlert(
+            title = "Delete “${p.name}”?",
+            text = "This can't be undone.",
+            onDismiss = { confirmDelete = false },
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                confirmDelete = false
+                vm.delete(p.file)
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }
@@ -428,6 +419,7 @@ private fun NewCanvasDialog(
     onDismiss: () -> Unit,
 ) {
     GlassDialog(onDismissRequest = onDismiss) {
+        val close = LocalGlassDialogClose.current
         run {
             Column(Modifier.padding(24.dp)) {
                 Text("New canvas", style = MaterialTheme.typography.titleLarge)
@@ -449,13 +441,13 @@ private fun NewCanvasDialog(
                         modifier = Modifier.padding(bottom = 12.dp),
                     ) {
                         row.forEach { preset ->
-                            PresetTile(preset, layersFor(preset), Modifier.weight(1f)) { onPick(preset) }
+                            PresetTile(preset, layersFor(preset), Modifier.weight(1f)) { close { onPick(preset) } }
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancel", color = TfColors.TextMuted) }
+                    TextButton(onClick = { close(onDismiss) }) { Text("Cancel", color = TfColors.TextMuted) }
                 }
             }
         }
@@ -479,7 +471,7 @@ private fun PresetTile(
         modifier
             .clip(shape)
             .background(TfColors.LensFill)
-            .clickable(enabled = fits, onClick = onClick)
+            .liquidClickable(enabled = fits, onClick = onClick)
             .alpha(if (fits) 1f else 0.45f)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -547,12 +539,15 @@ private fun TraceSetupSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val preview by produceState<android.graphics.Bitmap?>(null, uri) {
-        value = runCatching { ImageIO.decode(context, uri, PREVIEW_SIDE) }.getOrNull()
+    // null while loading; a failure is shown instead of a blank preview and a dead button.
+    val loaded by produceState<Result<android.graphics.Bitmap>?>(null, uri) {
+        value = runCatching { ImageIO.decode(context, uri, PREVIEW_SIDE) }
     }
+    val preview = loaded?.getOrNull()
     var opacity by remember { mutableFloatStateOf(TraceOptions.DEFAULT_OPACITY) }
     var grayscale by remember { mutableStateOf(false) }
     GlassDialog(onDismissRequest = onDismiss) {
+        val close = LocalGlassDialogClose.current
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Set up your reference", style = MaterialTheme.typography.titleLarge, color = TfColors.Text)
             val ratio = preview?.let { it.width.toFloat() / it.height } ?: 0.8f
@@ -565,6 +560,14 @@ private fun TraceSetupSheet(
                     .clip(RoundedCornerShape(20.dp))
                     .background(TfColors.Paper),
             ) {
+                if (loaded?.isFailure == true) {
+                    Text(
+                        "Couldn't open this photo. Try another one.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TfColors.Danger,
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    )
+                }
                 preview?.let {
                     val gray = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
                     Image(
@@ -584,12 +587,11 @@ private fun TraceSetupSheet(
                     color = TfColors.Text,
                     modifier = Modifier.width(96.dp),
                 )
-                Slider(
+                LiquidSlider(
                     value = opacity,
                     onValueChange = { opacity = it },
                     valueRange = 0.1f..1f,
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(thumbColor = TfColors.Accent, activeTrackColor = TfColors.Accent),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Reference visibility" },
                 )
                 Text(
                     "${(opacity * 100).roundToInt()}%",
@@ -597,7 +599,10 @@ private fun TraceSetupSheet(
                     color = TfColors.TextMuted,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.liquidToggleable(grayscale) { grayscale = it },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text("Grayscale", style = MaterialTheme.typography.bodyLarge, color = TfColors.Text)
                     Text(
@@ -606,11 +611,7 @@ private fun TraceSetupSheet(
                         color = TfColors.TextMuted,
                     )
                 }
-                Switch(
-                    checked = grayscale,
-                    onCheckedChange = { grayscale = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
-                )
+                LiquidSwitch(checked = grayscale, onCheckedChange = null)
             }
             Text(
                 "The photo stays locked and isn't exported. You can change all of this later in Layers.",
@@ -619,11 +620,11 @@ private fun TraceSetupSheet(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { close(onDismiss) },
                     modifier = Modifier.weight(1f),
                 ) { Text("Cancel", color = TfColors.TextMuted) }
                 Button(
-                    onClick = { onStart(TraceOptions(opacity, grayscale)) },
+                    onClick = { close { onStart(TraceOptions(opacity, grayscale)) } },
                     enabled = preview != null,
                     colors =
                         ButtonDefaults.buttonColors(

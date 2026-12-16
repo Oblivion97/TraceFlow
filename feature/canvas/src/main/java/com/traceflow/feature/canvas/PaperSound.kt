@@ -142,3 +142,43 @@ class PaperSound(context: Context) {
         const val SILENT = 0.002f
     }
 }
+
+/** Turns pen movement into the paper sound: speed in dp/ms and pressure, start and lift. */
+internal class StrokeSound(
+    private val sound: PaperSound,
+    private val density: Float,
+) {
+    var enabled = true
+    private var x = 0f
+    private var y = 0f
+    private var t = 0L
+
+    fun start(
+        sx: Float,
+        sy: Float,
+        time: Long,
+    ) {
+        sound.onStrokeStart()
+        x = sx
+        y = sy
+        t = time
+    }
+
+    fun move(
+        mx: Float,
+        my: Float,
+        time: Long,
+        pressure: Float,
+    ) {
+        if (!enabled) return
+        val dt = (time - t).coerceAtLeast(1L)
+        sound.onMove(kotlin.math.hypot(mx - x, my - y) / density / dt, pressure)
+        x = mx
+        y = my
+        t = time
+    }
+
+    fun lift() = sound.onLift()
+
+    fun release() = sound.release()
+}

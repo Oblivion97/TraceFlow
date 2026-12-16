@@ -1,7 +1,6 @@
 package com.traceflow.ui.glass
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -67,10 +66,11 @@ fun LensHost(
         }
         val d = t.topLeft - pos.value
         vertical = abs(d.y) >= abs(d.x)
-        launch { pos.animateTo(t.topLeft, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)) }
+        launch { pos.animateTo(t.topLeft, spring(dampingRatio = 0.68f, stiffness = Liquid.JELLY_STIFFNESS)) }
         launch {
             stretch.snapTo(LensMath.STRETCH_ON_TAP)
-            stretch.animateTo(1f, SpringLively)
+            // A looser spring than the move, so the drop jiggles as it lands.
+            stretch.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Liquid.JELLY_STIFFNESS))
         }
     }
     Box(modifier.onGloballyPositioned { scope.host = it }) {

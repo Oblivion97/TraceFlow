@@ -184,3 +184,57 @@ class InkOverlay(context: Context) : SurfaceView(context) {
         const val TAG = "InkOverlay"
     }
 }
+
+/** Tracks what the overlay already shows, so each frame sends only the new part of an opaque stroke. */
+internal class OverlayDeltas {
+    var incremental = false
+        private set
+    private var segs = 0
+    private var dabs = 0
+    private var generation = -1
+
+    fun reset(incremental: Boolean) {
+        this.incremental = incremental
+        segs = 0
+        dabs = 0
+        generation = -1
+    }
+
+    /** The frame to send: what was added since the last one; a rebuilt stroke (snap) is resent whole. */
+    fun next(
+        ed: com.traceflow.core.engine.Editor,
+        viewMatrix: android.graphics.Matrix,
+    ): InkFrame? {
+        val info = ed.liveInfo ?: return null
+        val rebuilt = info.generation != generation
+        if (!rebuilt && info.segments == segs && info.dabs == dabs) return null
+        val delta = ed.liveDelta(if (rebuilt) 0 else segs, if (rebuilt) 0 else dabs) ?: return null
+        segs = info.segments
+        dabs = info.dabs
+        generation = info.generation
+        return InkFrame(android.graphics.Matrix(viewMatrix), delta, incremental = true, clearFirst = rebuilt)
+    }
+}
+
+/** Where the pen will probably be next frame, in canvas coordinates (shown, never committed). */
+internal fun predictedPoints(
+    predictor: androidx.input.motionprediction.MotionEventPredictor?,
+    pointerId: Int,
+    toCanvas: (Float, Float) -> FloatArray,
+): List<com.traceflow.core.domain.model.StrokePoint> {
+    val p = predictor ?: return emptyList()
+    val ev = runCatching { p.predict() }.getOrNull() ?: return emptyList()
+    try {
+        val i = ev.findPointerIndex(pointerId).takeIf { it >= 0 } ?: 0
+        val out = ArrayList<com.traceflow.core.domain.model.StrokePoint>(ev.historySize + 1)
+        for (h in 0 until ev.historySize) {
+            val c = toCanvas(ev.getHistoricalX(i, h), ev.getHistoricalY(i, h))
+            out += com.traceflow.core.domain.model.StrokePoint(c[0], c[1], ev.getHistoricalPressure(i, h))
+        }
+        val c = toCanvas(ev.getX(i), ev.getY(i))
+        out += com.traceflow.core.domain.model.StrokePoint(c[0], c[1], ev.getPressure(i))
+        return out
+    } finally {
+        ev.recycle()
+    }
+}

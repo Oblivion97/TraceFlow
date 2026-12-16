@@ -2,7 +2,6 @@ package com.traceflow.feature.canvas
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,9 +29,12 @@ import androidx.compose.ui.unit.dp
 import com.traceflow.core.domain.FloodFill
 import com.traceflow.core.domain.PressureCurve
 import com.traceflow.core.domain.PuckMath
+import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.PressureCurveKind
 import com.traceflow.ui.components.ChromePanel
 import com.traceflow.ui.components.VerticalSlider
+import com.traceflow.ui.glass.LiquidSlider
+import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.theme.TfColors
 import kotlin.math.roundToInt
 
@@ -46,10 +46,12 @@ import kotlin.math.roundToInt
 fun BrushPanel(
     size: Float,
     opacity: Float,
+    flow: Float,
     stabilizer: Int,
     curve: PressureCurveKind,
     onSize: (Float) -> Unit,
     onOpacity: (Float) -> Unit,
+    onFlow: (Float) -> Unit,
     onStabilizer: (Int) -> Unit,
     onCurve: (PressureCurveKind) -> Unit,
 ) {
@@ -70,6 +72,13 @@ fun BrushPanel(
                 label = "Opacity",
                 valueText = "${(opacity * 100).toInt()}%",
             )
+            // Flow: ink per pass. Low flow builds up gradually, like a soft pencil (B-01).
+            VerticalSlider(
+                value = (flow - AppSettings.MIN_FLOW) / (1f - AppSettings.MIN_FLOW),
+                onChange = { onFlow(AppSettings.MIN_FLOW + it * (1f - AppSettings.MIN_FLOW)) },
+                label = "Flow",
+                valueText = "${(flow * 100).toInt()}%",
+            )
             Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -84,17 +93,11 @@ fun BrushPanel(
                         color = TfColors.TextMuted,
                     )
                 }
-                Slider(
+                LiquidSlider(
                     value = stabilizer.toFloat(),
                     onValueChange = { onStabilizer(it.roundToInt()) },
                     valueRange = 0f..10f,
                     steps = 9,
-                    colors =
-                        SliderDefaults.colors(
-                            thumbColor = TfColors.Accent,
-                            activeTrackColor = TfColors.Accent,
-                            inactiveTrackColor = TfColors.PanelHighest,
-                        ),
                     modifier = Modifier.semantics { contentDescription = "Stabilizer $stabilizer of 10" },
                 )
                 Text("Pressure", style = MaterialTheme.typography.labelLarge, color = TfColors.Text)
@@ -123,7 +126,7 @@ private fun CurveChip(
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .liquidClickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -185,16 +188,10 @@ private fun LabeledStepSlider(
         Text(label, style = MaterialTheme.typography.labelLarge, color = TfColors.Text, modifier = Modifier.weight(1f))
         Text(valueText, style = MaterialTheme.typography.labelLarge, color = TfColors.TextMuted)
     }
-    Slider(
+    LiquidSlider(
         value = value.toFloat(),
         onValueChange = { onChange(it.roundToInt()) },
         valueRange = range.first.toFloat()..range.last.toFloat(),
-        colors =
-            SliderDefaults.colors(
-                thumbColor = TfColors.Accent,
-                activeTrackColor = TfColors.Accent,
-                inactiveTrackColor = TfColors.PanelHighest,
-            ),
         modifier = Modifier.semantics { contentDescription = "$label $valueText" },
     )
 }
@@ -214,7 +211,7 @@ private fun Pill(
                 .clip(RoundedCornerShape(50))
                 .background(if (selected) TfColors.Accent else TfColors.PanelHigh)
                 .semantics { this.selected = selected }
-                .clickable(role = Role.RadioButton, onClick = onClick)
+                .liquidClickable(role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }

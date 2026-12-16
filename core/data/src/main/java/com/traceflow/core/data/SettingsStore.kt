@@ -61,8 +61,10 @@ object SettingsCodec {
         val stabilizer: Int? = null,
         val pressureCurve: String? = null,
         val brushSizes: Map<String, Float>? = null,
+        val brushFlows: Map<String, Float>? = null,
         val sideButton: String? = null,
         val hoverPreview: Boolean? = null,
+        val quickTools: Boolean? = null,
         val palmRejection: String? = null,
         val uiMode: String? = null,
         val railSide: String? = null,
@@ -84,8 +86,10 @@ object SettingsCodec {
                 stabilizer = s.stabilizer,
                 pressureCurve = s.pressureCurve.name,
                 brushSizes = s.brushSizes.mapKeys { it.key.name },
+                brushFlows = s.brushFlows.mapKeys { it.key.name },
                 sideButton = s.sideButton.name,
                 hoverPreview = s.hoverPreview,
+                quickTools = s.quickTools,
                 palmRejection = s.palmRejection.name,
                 uiMode = s.uiMode.name,
                 railSide = s.railSide.name,
@@ -112,8 +116,13 @@ object SettingsCodec {
                     (e.brushSizes ?: emptyMap()).mapNotNull { (k, v) ->
                         BrushKind.entries.firstOrNull { it.name == k }?.let { it to v }
                     },
+            brushFlows =
+                (e.brushFlows ?: emptyMap()).mapNotNull { (k, v) ->
+                    BrushKind.entries.firstOrNull { it.name == k }?.let { it to v }
+                }.toMap(),
             sideButton = enumOr(e.sideButton, d.sideButton),
             hoverPreview = e.hoverPreview ?: d.hoverPreview,
+            quickTools = e.quickTools ?: d.quickTools,
             palmRejection = enumOr(e.palmRejection, d.palmRejection),
             uiMode = enumOr(e.uiMode, d.uiMode),
             railSide = enumOr(e.railSide, d.railSide),
