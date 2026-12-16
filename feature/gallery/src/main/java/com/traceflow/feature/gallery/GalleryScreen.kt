@@ -100,6 +100,7 @@ import com.traceflow.ui.glass.LiquidSwitch
 import com.traceflow.ui.glass.LocalBackdrop
 import com.traceflow.ui.glass.LocalGlassDialogClose
 import com.traceflow.ui.glass.MorphPopup
+import com.traceflow.ui.glass.PublishScreenBackdrop
 import com.traceflow.ui.glass.backdropSource
 import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.glass.liquidToggleable
@@ -134,6 +135,7 @@ fun GalleryScreen(
 
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val aurora = rememberBackdrop()
+    PublishScreenBackdrop(aurora)
     Box(Modifier.fillMaxSize()) {
         // The aurora is what the glass tiles bend; the list scrolls over it.
         GlassAurora(Modifier.fillMaxSize().backdropSource(aurora))
@@ -185,23 +187,26 @@ fun GalleryScreen(
         }
     }
 
-    tracing?.let { uri ->
-        TraceSetupSheet(
-            uri = uri,
-            onStart = { options ->
-                tracing = null
-                onTrace(uri, options)
-            },
-            onDismiss = { tracing = null },
-        )
-    }
-    if (showNew) {
-        NewCanvasDialog(
-            defaultCanvas = defaultCanvas,
-            layersFor = { vm.budget.maxLayers(it.width, it.height) },
-            onPick = { showNew = false; onNewCanvas(it.width, it.height) },
-            onDismiss = { showNew = false },
-        )
+    // Dialogs bend the aurora behind them like the rest of the glass.
+    CompositionLocalProvider(LocalBackdrop provides aurora) {
+        tracing?.let { uri ->
+            TraceSetupSheet(
+                uri = uri,
+                onStart = { options ->
+                    tracing = null
+                    onTrace(uri, options)
+                },
+                onDismiss = { tracing = null },
+            )
+        }
+        if (showNew) {
+            NewCanvasDialog(
+                defaultCanvas = defaultCanvas,
+                layersFor = { vm.budget.maxLayers(it.width, it.height) },
+                onPick = { showNew = false; onNewCanvas(it.width, it.height) },
+                onDismiss = { showNew = false },
+            )
+        }
     }
 }
 

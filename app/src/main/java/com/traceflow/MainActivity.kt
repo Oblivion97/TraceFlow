@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +43,10 @@ import com.traceflow.feature.gallery.GalleryViewModel
 import com.traceflow.feature.settings.SettingsScreen
 import com.traceflow.ui.glass.Liquid
 import com.traceflow.ui.glass.LiquidToastHost
+import com.traceflow.ui.glass.LocalBackdrop
 import com.traceflow.ui.glass.LocalLastTouch
+import com.traceflow.ui.glass.LocalScreenBackdrop
+import com.traceflow.ui.glass.ScreenBackdrop
 import com.traceflow.ui.glass.rememberLastTouch
 import com.traceflow.ui.glass.trackTouches
 import com.traceflow.ui.theme.TraceFlowTheme
@@ -113,13 +117,14 @@ fun TraceFlowApp(
     }
 
     val lastTouch = rememberLastTouch()
+    val screenBackdrop = remember { ScreenBackdrop() }
     val screen =
         when {
             showSettings -> Screen.SETTINGS
             state.open -> Screen.EDITOR
             else -> Screen.GALLERY
         }
-    CompositionLocalProvider(LocalLastTouch provides lastTouch) {
+    CompositionLocalProvider(LocalLastTouch provides lastTouch, LocalScreenBackdrop provides screenBackdrop) {
         BoxWithConstraints(Modifier.fillMaxSize().trackTouches(lastTouch)) {
             val w = constraints.maxWidth.toFloat()
             val h = constraints.maxHeight.toFloat()
@@ -157,10 +162,13 @@ fun TraceFlowApp(
                 }
             }
             // Messages ("Saved", "Exported…") drop in as glass capsules at the top.
-            LiquidToastHost(
-                editorVm.messages,
-                Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 8.dp),
-            )
+            // They bend the screen behind them, whichever screen is showing.
+            CompositionLocalProvider(LocalBackdrop provides screenBackdrop.current) {
+                LiquidToastHost(
+                    editorVm.messages,
+                    Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 8.dp),
+                )
+            }
         }
     }
 }

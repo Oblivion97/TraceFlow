@@ -24,11 +24,19 @@ data class AppSettings(
     val railSide: DockSide = DockSide.LEFT,
     /** Vertical centre of the tool rail as a fraction of the screen height (0 = top, 1 = bottom). */
     val railOffset: Float = 0.5f,
+    /** Edge the layer strip is docked to; null keeps it on the side away from the rail. */
+    val stripSide: DockSide? = null,
+    /** Vertical centre of the layer strip, same scale as [railOffset]. */
+    val stripOffset: Float = 0.5f,
     val holdToSnap: Boolean = true,
     val lowLatencyInk: Boolean = true,
     /** Soft pen-on-paper sound while drawing. */
     val drawingSound: Boolean = true,
 ) {
+    /** The edge the layer strip actually uses: its own once moved, else the side away from the rail. */
+    val stripEdge: DockSide
+        get() = stripSide ?: if (railSide == DockSide.LEFT) DockSide.RIGHT else DockSide.LEFT
+
     fun sizeFor(kind: BrushKind): Float = brushSizes[kind] ?: DEFAULT_BRUSH_SIZES.getValue(kind)
 
     fun withBrushSize(
@@ -55,6 +63,7 @@ data class AppSettings(
                     (brushSizes[it] ?: DEFAULT_BRUSH_SIZES.getValue(it)).coerceIn(1f, 400f)
                 },
             railOffset = railOffset.coerceIn(0f, 1f),
+            stripOffset = stripOffset.coerceIn(0f, 1f),
             brushFlows = brushFlows.mapValues { (_, v) -> v.coerceIn(MIN_FLOW, 1f) },
         )
 

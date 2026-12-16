@@ -1,6 +1,7 @@
 package com.traceflow.ui.glass
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 
 /**
  * What sits behind a piece of glass. The source content is recorded once into a GPU layer and drawn
@@ -30,6 +32,9 @@ class Backdrop internal constructor(
 ) {
     /** Top-left of the source in root coordinates. */
     internal var origin by mutableStateOf(Offset.Zero)
+
+    /** Top-left of the source on the screen: lines it up for glass in another window (a dialog). */
+    internal var screenOrigin by mutableStateOf(Offset.Zero)
     internal var ready by mutableStateOf(false)
 }
 
@@ -42,7 +47,10 @@ fun rememberBackdrop(): Backdrop {
 /** Records this content as [backdrop] for glass drawn above it. */
 fun Modifier.backdropSource(backdrop: Backdrop): Modifier =
     this
-        .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
+        .onGloballyPositioned {
+            backdrop.origin = it.positionInRoot()
+            backdrop.screenOrigin = it.positionOnScreen()
+        }
         .drawWithContent {
             backdrop.layer.record { this@drawWithContent.drawContent() }
             drawLayer(backdrop.layer)
@@ -51,3 +59,23 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier =
 
 /** The backdrop glass in this part of the tree should bend; null draws plain frosted glass. */
 val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/** The backdrop of the screen on show, for glass drawn above every screen (the message capsules). */
+@Stable
+class ScreenBackdrop {
+    var current by mutableStateOf<Backdrop?>(null)
+        internal set
+}
+
+val LocalScreenBackdrop = staticCompositionLocalOf<ScreenBackdrop?> { null }
+
+/** Makes [backdrop] the screen-wide one while this screen is shown. */
+@Composable
+fun PublishScreenBackdrop(backdrop: Backdrop) {
+    val slot = LocalScreenBackdrop.current ?: return
+    DisposableEffect(slot, backdrop) {
+        slot.current = backdrop
+        // During a screen change the new screen publishes first; the old one must not clear it.
+        onDispose { if (slot.current === backdrop) slot.current = null }
+    }
+}

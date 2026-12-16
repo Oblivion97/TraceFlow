@@ -32,6 +32,8 @@ class SettingsCodecTest {
                 uiMode = UiMode.LITE,
                 railSide = DockSide.RIGHT,
                 railOffset = 0.3f,
+                stripSide = DockSide.LEFT,
+                stripOffset = 0.7f,
                 holdToSnap = false,
                 lowLatencyInk = false,
                 drawingSound = false,
@@ -58,11 +60,13 @@ class SettingsCodecTest {
     fun `out of range values are clamped`() {
         val s =
             SettingsCodec.decode(
-                """{"stabilizer":99,"autosaveSeconds":7,"railOffset":4.0,"brushSizes":{"PEN":9000}}""",
+                """{"stabilizer":99,"autosaveSeconds":7,"railOffset":4.0,"stripOffset":-2.0,""" +
+                    """"brushSizes":{"PEN":9000}}""",
             )
         assertEquals(10, s.stabilizer)
         assertEquals(10, s.autosaveSeconds)
         assertEquals(1f, s.railOffset, 0f)
+        assertEquals(0f, s.stripOffset, 0f)
         assertEquals(400f, s.sizeFor(BrushKind.PEN), 0f)
         assertEquals(AppSettings.DEFAULT_BRUSH_SIZES.getValue(BrushKind.MARKER), s.sizeFor(BrushKind.MARKER), 0f)
     }

@@ -3,12 +3,41 @@
 A task is done when its acceptance criteria (AC) pass, `./gradlew check` is green, it has a change note in
 `docs/changelog/` and it has been verified independently. Tick the box when done.
 
+## Status (updated 2026-12-17)
+
+| Area | Done | Open | State |
+|---|---|---|---|
+| Phase 1 — Core canvas and reference layer | 11 / 11 | — | ✅ Complete |
+| Phase 2 — Pen feel and ergonomics | 8 / 8 | — | ✅ Complete |
+| UI-01 — Liquid Glass interface | 1 / 1 | owner device checks | ✅ Tester PASS |
+| Phase 2B — Brushes | 1 / 8 | B-02 … B-08 | 🔨 In progress — B-01 ✅, B-02 next |
+| Phase 3 — Pro tools | 0 / 11 | all | ⏳ Not started |
+| Phase 4 — Advanced media and formats | 0 / 7 | all | ⏳ Not started |
+| Phase 5 — Google Drive sync | 0 / 5 | all | ⏳ Not started |
+| Phase 6 — On-device AI (optional) | 0 / 5 | all | ⏳ Not started (last) |
+
+**Next up:** **B-02 Dynamics** (`/build B-02`).
+
+### Owner items
+- [x] Commit and push the uncommitted work (Liquid Glass UI-01, B-01 Flow) — pushed in `d9d9afc`.
+- [ ] Choose a licence (Apache-2.0 or GPL-3.0).
+- [ ] Decide whether `CLAUDE.md` goes in git.
+- [ ] Turn Samsung Auto Blocker back on.
+- [ ] Drawing sound tuning — parked by owner.
+
+### Device checks waiting on the owner (S26 Ultra)
+- [x] **B-01** (`docs/qa/B-01.md`, D1–D11) — all pass 2026-12-17 (round 2, after the ink-overlay fix), at Pencil Flow ≈ 30 %: one stroke is light and going over it
+  darkens; ink stays under the nib when drawing fast; taps leave a visible dot; the side-button eraser
+  erases fully; no stutter on long thin scribbles; a resting pen's dot doesn't darken too fast.
+- [ ] **UI-01** (`docs/qa/UI-01.md`): S Pen side-button click while hovering opens quick tools on One UI
+  (Air command may intercept it); the glass light doesn't shimmer from hand tremor; TalkBack pass
+  (`./gradlew :app:connectedDebugAndroidTest`).
+
 ## Phase 1 — Core canvas and reference layer
 Gate: trace a photo on the S26 Ultra and export the art without the photo; no crash in 30 minutes of drawing.
 
-> Status 2026-12-15: P1-01 … P1-08 and P1-10 are built, with changelogs and `./gradlew check` green
-> (unit + Robolectric tests, lint, ktlint, detekt). They stay unticked until the tester reports PASS
-> (`/test <id>`). P1-09 ✅ 2026-12-16: the full device checklist passed on the S26 Ultra (`docs/qa/P1-09.md`).
+> Status 2026-12-16: ✅ complete. All tasks have tester PASS reports; P1-08 CI passed on GitHub; P1-09: the
+> full device checklist passed on the S26 Ultra (`docs/qa/P1-09.md`).
 
 - [x] **P1-00 Starter project** — Kotlin + Compose app: gallery, new canvas presets, one-tap Trace Mode,
   reference layers (locked, 35%, grayscale option, excluded from export), raster layers (add, delete, move,
@@ -72,18 +101,19 @@ Gate: inking feels as fast as Samsung Notes side by side.
   Settings, dialogs; editor top bar with title capsule, morphing menu and colour palette, layer strip; see
   `docs/changelog/UI-01.md`). Stage 3 added gallery search, trace set-up, export sheet (PNG/JPG), colour wheel + HEX.
   Stage 4 added quick tools (S Pen hover button / long-press) and liquid motion everywhere.
-  Remaining: device check and tester PASS; Phase 2B/3/4/5 features
-  shown in the mockups come with their phases.
+  Tester **PASS** 2026-12-17 (`docs/qa/UI-01.md`). Owner device checks listed under Status. Phase 2B/3/4/5
+  features shown in the mockups come with their phases.
 
 ## Phase 2B — Brushes (plan: `docs/plans/brushes.md`)
 Gate: low-flow brushes build tone gradually; sketch, ink and paint sets feel distinct; ink latency still
 matches Samsung Notes on the S26 Ultra.
 
-- [ ] **B-01 Stamp engine** — all brushes drawn as dabs; spacing, flow vs opacity, seeded jitter; works with
+- [x] **B-01 Stamp engine** — all brushes drawn as dabs; spacing, flow vs opacity, seeded jitter; works with
   the low-latency overlay. Low flow builds up over repeated passes; latency unchanged on device.
-  *Built 2026-12-17 (`docs/changelog/B-01.md`); flow stamps done, jitter comes with B-03 tips. Awaiting device
-  check.* Tester: **PASS** (round 4, `docs/qa/B-01.md`).
-- [ ] **B-02 Dynamics** — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
+  *Built 2026-12-17 (`docs/changelog/B-01.md`): Flow slider, flow stamps, per-brush flow memory; 8 QA bugs
+  fixed over 4 rounds. Tester **PASS** (round 4, `docs/qa/B-01.md`, 453 tests green). Seeded jitter moves to
+  B-03 with the tips. Device check **PASS** 2026-12-17 (round 2: live-ink offset and stroke-start stutter fixed).*
+- [ ] **B-02 Dynamics** ← next — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
 - [ ] **B-03 Tips and paper grain** — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
 - [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
   technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.

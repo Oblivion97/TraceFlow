@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -35,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.traceflow.core.domain.MorphMath
+import com.traceflow.ui.theme.TfColors
 import kotlinx.coroutines.launch
 
 /**
@@ -44,9 +46,10 @@ import kotlinx.coroutines.launch
 val LocalGlassDialogClose = staticCompositionLocalOf<(() -> Unit) -> Unit> { { it() } }
 
 /**
- * A dialog made of frosted glass that grows out of the point you touched, like a drop, and shrinks back
- * into it when it closes. A dialog is its own window, so the window blurs everything behind it
- * (Android 12+) instead of the glass bending it.
+ * A dialog made of glass that grows out of the point you touched, like a drop, and shrinks back into it
+ * when it closes. A dialog is its own window: the screen behind it is dimmed and blurred (Android 12+),
+ * and the panel itself bends the screen's [LocalBackdrop] like any glass, lined up by screen position.
+ * Without a backdrop (or where the device turns window blur off) it frosts instead.
  */
 @Composable
 fun GlassDialog(
@@ -70,15 +73,21 @@ fun GlassDialog(
         }
     }
     LaunchedEffect(Unit) { progress.animateTo(1f, spring(MorphMath.OPEN_DAMPING, MorphMath.OPEN_STIFFNESS)) }
+    val outer = LocalBackdrop.current
 
     Dialog({ close { dismiss() } }, DialogProperties(usePlatformDefaultWidth = false)) {
         // Fixed blur: changing window attributes every frame would make the window stutter.
         BlurBehindWindow()
         var panelPos by remember { mutableStateOf(Offset.Zero) }
         var panelSize by remember { mutableStateOf(IntSize.Zero) }
-        // Glass here has no backdrop in this window: it frosts instead of bending.
-        CompositionLocalProvider(LocalBackdrop provides null, LocalGlassDialogClose provides close) {
-            Box(Modifier.padding(20.dp)) {
+        var rootOnScreen by remember { mutableStateOf<Offset?>(null) }
+        val inner = rememberDialogBackdrop(outer, rootOnScreen)
+        CompositionLocalProvider(LocalBackdrop provides inner, LocalGlassDialogClose provides close) {
+            Box(
+                Modifier
+                    .onGloballyPositioned { rootOnScreen = it.positionOnScreen() - it.positionInRoot() }
+                    .padding(20.dp),
+            ) {
                 GlassPanel(
                     modifier
                         .widthIn(max = maxWidth)
@@ -94,11 +103,36 @@ fun GlassDialog(
                             transformOrigin = originFor(touch, panelPos, panelSize)
                         },
                     shape = RoundedCornerShape(32.dp),
-                    content = content,
-                )
+                    // Stronger than panel glass, so a dialog's text reads over a busy drawing.
+                    tint = if (inner != null) TfColors.GlassMenuTint else null,
+                ) {
+                    // Controls inside frost over the dialog's glass instead of showing the screen through it.
+                    CompositionLocalProvider(LocalBackdrop provides null) { content() }
+                }
             }
         }
     }
+}
+
+/**
+ * The screen's backdrop as seen from inside a dialog window: the same recorded layer, its origin moved
+ * from the screen into the dialog's own coordinates ([rootOnScreen] is the dialog root on the screen).
+ * Null, so the glass frosts, until both positions are known.
+ */
+@Composable
+private fun rememberDialogBackdrop(
+    outer: Backdrop?,
+    rootOnScreen: Offset?,
+): Backdrop? {
+    val inner = remember(outer) { outer?.let { Backdrop(it.layer) } } ?: return null
+    val root = rootOnScreen ?: return null
+    val origin = requireNotNull(outer).screenOrigin - root
+    val ready = outer.ready
+    SideEffect {
+        inner.origin = origin
+        inner.ready = ready
+    }
+    return inner
 }
 
 /** The touch point as a transform origin of the panel (outside 0..1 when the touch was outside it). */

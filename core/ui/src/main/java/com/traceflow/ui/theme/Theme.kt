@@ -55,6 +55,8 @@ class TfPalette(
     val LensFill: Color,
     /** Glass with nothing to bend (dialogs, menus): frosted and more opaque so text stays readable. */
     val GlassFrost: Color,
+    /** Popup menus over the canvas: real glass, but tinted more than panels so menu text stays readable. */
+    val GlassMenuTint: Color,
     val Aurora: List<Color>,
 ) {
     val Paper = Color(0xFFF4F4F2)
@@ -86,6 +88,7 @@ val DarkPalette =
         GlassShadow = Color.Black.copy(alpha = 0.6f),
         LensFill = Color.White.copy(alpha = 0.2f),
         GlassFrost = Color(0xD91E1E26),
+        GlassMenuTint = Color(0xA62A2A34),
         Aurora = listOf(Color(0xFF5B3DF5), Color(0xFFD6338F), Color(0xFF0A6CFF), Color(0xFFFF9F0A)),
     )
 
@@ -113,6 +116,7 @@ val LightPalette =
         GlassShadow = Color(0x3328286E),
         LensFill = Color.White.copy(alpha = 0.6f),
         GlassFrost = Color(0xD9F8F8FD),
+        GlassMenuTint = Color(0x8CF8F8FD),
         Aurora = listOf(Color(0xFF8F7BFF), Color(0xFFFF8FD1), Color(0xFF5FD0FF), Color(0xFFFFD27A)),
     )
 

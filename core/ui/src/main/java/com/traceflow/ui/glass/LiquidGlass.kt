@@ -128,7 +128,7 @@ private fun DrawScope.drawSoftShadow(
 }
 
 /** Keeps the compiled shader and its effect until the panel's size or look changes. */
-private class EffectCache {
+internal class EffectCache {
     var key: Any? = null
     var effect: RenderEffect? = null
     var shader: Any? = null // RuntimeShader on Android 13+; compiling it is the expensive part
@@ -140,7 +140,8 @@ private fun radiusOf(o: Outline): Float =
         else -> 0f
     }
 
-private fun DrawScope.drawBackdrop(
+/** Draws [backdrop] behind a panel at [pos] (window coordinates) through the lens and blur. */
+internal fun DrawScope.drawBackdrop(
     backdrop: Backdrop,
     glassLayer: GraphicsLayer,
     pos: Offset,

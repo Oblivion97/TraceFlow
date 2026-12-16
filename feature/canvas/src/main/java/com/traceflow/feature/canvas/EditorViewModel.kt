@@ -606,7 +606,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun moveRail(
         side: DockSide,
         offset: Float,
-    ) = settingsStore.update { it.copy(railSide = side, railOffset = offset) }
+    ) = settingsStore.update {
+        // Pin the strip to its current edge first, so moving the rail never drags the strip across too.
+        it.copy(railSide = side, railOffset = offset, stripSide = it.stripEdge)
+    }
+
+    fun moveStrip(
+        side: DockSide,
+        offset: Float,
+    ) = settingsStore.update { it.copy(stripSide = side, stripOffset = offset) }
 
     // ------------------------------------------------------------ transform
 

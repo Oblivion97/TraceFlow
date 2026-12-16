@@ -112,10 +112,11 @@ fun GlassPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(percent = 50),
     elevation: Dp = 12.dp,
+    tint: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalContentColor provides TfColors.Text) {
-        Box(modifier.liquidGlass(shape, elevation), content = content)
+        Box(modifier.liquidGlass(shape, elevation, tint), content = content)
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -39,7 +40,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -98,7 +101,13 @@ fun BoxScope.MorphPopup(
     val top = alignment == Alignment.TopEnd || alignment == Alignment.TopStart || alignment == Alignment.TopCenter
     val end = alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd || alignment == Alignment.CenterEnd
     val placed = remember { PanelPlacement() }
-    val fill = TfColors.GlassFrost
+    // The popup is its own window, so the canvas behind it is captured here and drawn through the lens
+    // like any glass panel. Only Popup's content loses it (dialogs there stay frosted, as before).
+    val backdrop = LocalBackdrop.current
+    val glassLayer = rememberGraphicsLayer()
+    val cache = remember { EffectCache() }
+    val dark = TfColors.isDark
+    val fill = if (backdrop != null) TfColors.GlassMenuTint else TfColors.GlassFrost
     val rim = TfColors.GlassRim
     val rimSoft = TfColors.GlassRimSoft
     val shadow = TfColors.GlassShadow
@@ -158,6 +167,21 @@ fun BoxScope.MorphPopup(
                             val cr = MorphMath.lerp((button[3] - button[1]) / 2f, corner, p.coerceIn(0f, 1f))
                             val rr = RoundRect(r[0], r[1], r[2], r[3], CornerRadius(cr))
                             val outline = Path().apply { addRoundRect(rr) }
+                            // Real glass: the canvas behind, bent and blurred. Drawn at the panel's final size
+                            // and only clipped to the growing outline, so the effect isn't rebuilt every frame.
+                            if (backdrop != null && backdrop.ready) {
+                                clipPath(outline) {
+                                    drawBackdrop(
+                                        backdrop,
+                                        glassLayer,
+                                        Offset(placed.x, placed.y),
+                                        cache,
+                                        corner,
+                                        fill,
+                                        dark,
+                                    )
+                                }
+                            }
                             drawPath(outline, fill)
                             // Specular rim: bright on top, soft below.
                             drawPath(

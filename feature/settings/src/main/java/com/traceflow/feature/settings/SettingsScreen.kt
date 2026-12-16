@@ -49,6 +49,7 @@ import com.traceflow.ui.glass.LiquidSegmented
 import com.traceflow.ui.glass.LiquidSlider
 import com.traceflow.ui.glass.LiquidSwitch
 import com.traceflow.ui.glass.LocalBackdrop
+import com.traceflow.ui.glass.PublishScreenBackdrop
 import com.traceflow.ui.glass.backdropSource
 import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.glass.liquidToggleable
@@ -69,6 +70,7 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val aurora = rememberBackdrop()
+    PublishScreenBackdrop(aurora)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         GlassAurora(Modifier.fillMaxSize().backdropSource(aurora))
         CompositionLocalProvider(LocalBackdrop provides aurora) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -96,6 +97,7 @@ import com.traceflow.ui.glass.GlassMenuItem
 import com.traceflow.ui.glass.Liquid
 import com.traceflow.ui.glass.LocalBackdrop
 import com.traceflow.ui.glass.MorphPopup
+import com.traceflow.ui.glass.PublishScreenBackdrop
 import com.traceflow.ui.glass.backdropSource
 import com.traceflow.ui.glass.liquidClickable
 import com.traceflow.ui.glass.rememberBackdrop
@@ -141,6 +143,7 @@ fun EditorScreen(
     BackHandler { if (state.transforming) vm.cancelTransform() else vm.close() }
 
     var drawingView by remember { mutableStateOf<DrawingView?>(null) }
+    var inkOverlay by remember { mutableStateOf<InkOverlay?>(null) }
 
     val accentArgb = TfColors.Accent.toArgb()
     val workspaceArgb = TfColors.Workspace.toArgb()
@@ -161,10 +164,18 @@ fun EditorScreen(
     }
 
     val backdrop = rememberBackdrop()
+    PublishScreenBackdrop(backdrop)
     Box(Modifier.fillMaxSize()) {
+        // The ink surface must stay out of the backdrop: glass panels redraw the backdrop at their own
+        // offsets, and a SurfaceView is placed wherever its node was drawn last, so inside it the live
+        // ink would jump away from the pen while any glass is on screen.
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx -> InkOverlay(ctx).also { inkOverlay = it } },
+        )
         // The canvas is what the glass chrome bends and blurs; the chrome itself is drawn above it.
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-            CanvasHost(state, vm, callbacks, accentArgb, workspaceArgb) { drawingView = it }
+            CanvasHost(state, vm, callbacks, inkOverlay, accentArgb, workspaceArgb) { drawingView = it }
         }
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
             quickAt?.let { at -> QuickToolsAnchor(at, quickOpen, state, vm) { quickOpen = false } }
@@ -187,36 +198,10 @@ fun EditorScreen(
                 )
             }
 
-// Live layer thumbnails on the side away from the tool rail.
-            Chrome(
-                chrome && !state.showLayers,
-                Modifier
-                    .align(
-                        if (state.settings.railSide == DockSide.RIGHT) Alignment.CenterStart else Alignment.CenterEnd,
-                    )
-                    .safeDrawingPadding()
-                    .padding(EdgeGap),
-            ) {
-                LayerStrip(state, onSelect = vm::selectLayer, onOpenPanel = vm::toggleLayersPanel)
-            }
+            EditorSidePanels(state, vm, chrome, lite)
 
-            MovableRail(
-                visible = chrome,
-                side = state.settings.railSide,
-                offset = state.settings.railOffset,
-                onMoved = vm::moveRail,
-            ) { grip ->
-                ToolRail(
-                    kind = state.brush.kind,
-                    lastDrawingKind = state.lastBrush,
-                    tool = state.tool,
-                    lite = lite,
-                    gripModifier = grip,
-                    onKind = { vm.setBrushKind(it) },
-                    onEyedropper = { vm.setTool(if (state.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER) },
-                    onFill = { vm.setTool(if (state.tool == Tool.FILL) Tool.DRAW else Tool.FILL) },
-                )
-            }
+            // Above the canvas, top bar, layer strip and rail, so a tap on any of them closes the panel first.
+            DismissOutside(chrome && showBrushSliders) { showBrushSliders = false }
 
             Chrome(chrome, Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(EdgeGap)) {
                 BrushControls(state, vm, showBrushSliders) { showBrushSliders = !showBrushSliders }
@@ -248,42 +233,7 @@ fun EditorScreen(
                 }
             }
 
-            AnimatedVisibility(
-                visible = chrome && state.showLayers,
-                enter = Liquid.enter,
-                exit = Liquid.exit,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .safeDrawingPadding()
-                        // Leave room for the tool rail when it is docked on the right.
-                        .padding(
-                            top = 76.dp,
-                            end = if (state.settings.railSide == DockSide.RIGHT) EdgeGap + 72.dp else EdgeGap,
-                            bottom = 104.dp,
-                        ),
-            ) {
-                LayersPanel(
-                    state = state,
-                    onSelect = vm::selectLayer,
-                    onAdd = vm::addLayer,
-                    onAddReference = launchPicker,
-                    onDelete = vm::deleteLayer,
-                    onMove = vm::moveLayer,
-                    onToggleVisible = vm::toggleVisible,
-                    onToggleLock = vm::toggleLocked,
-                    onOpacity = vm::setLayerOpacity,
-                    onDuplicate = vm::duplicateLayer,
-                    onMergeDown = vm::mergeDown,
-                    onClear = vm::clearLayer,
-                    onToggleGrayscale = vm::toggleGrayscale,
-                    onToggleExport = vm::toggleExport,
-                    onRename = vm::renameLayer,
-                    onTransform = vm::beginTransform,
-                    onFloat = vm::openLayerInFloating,
-                    onClose = vm::toggleLayersPanel,
-                )
-            }
+            LayersPanelHost(chrome && state.showLayers, state, vm, launchPicker)
 
             TransformChrome(state.transforming, vm, Modifier.align(Alignment.BottomCenter))
 
@@ -297,36 +247,41 @@ fun EditorScreen(
         }
     }
 
-    if (showExport) {
-        ExportSheet(
-            state = state,
-            preview = vm::exportPreview,
-            onExport = { format, transparent ->
-                showExport = false
-                vm.export(format, transparent)
-            },
-            onDismiss = { showExport = false },
-        )
-    }
-    if (showColor) {
-        ColorPickerDialog(
-            initial = state.brush.color,
-            recent = state.recentColors,
-            onPick = { vm.setColor(it); showColor = false },
-            onDismiss = { showColor = false },
-        )
+    // Dialogs bend the drawing behind them like the rest of the glass.
+    CompositionLocalProvider(LocalBackdrop provides backdrop) {
+        if (showExport) {
+            ExportSheet(
+                state = state,
+                preview = vm::exportPreview,
+                onExport = { format, transparent ->
+                    showExport = false
+                    vm.export(format, transparent)
+                },
+                onDismiss = { showExport = false },
+            )
+        }
+        if (showColor) {
+            ColorPickerDialog(
+                initial = state.brush.color,
+                recent = state.recentColors,
+                onPick = { vm.setColor(it); showColor = false },
+                onDismiss = { showColor = false },
+            )
+        }
     }
 }
 
 /**
- * Hosts the drawing view and, under it, the low-latency ink overlay. The overlay's surface shows
- * above the window while touches still reach the drawing view, which is on top of the hierarchy.
+ * Hosts the drawing view and hands it the low-latency ink overlay, which lives beneath it outside the
+ * glass backdrop. The overlay's surface shows above the window while touches still reach the drawing
+ * view, which is on top of the hierarchy.
  */
 @Composable
 private fun CanvasHost(
     state: EditorUiState,
     vm: EditorViewModel,
     callbacks: DrawingView.Callbacks,
+    inkOverlay: InkOverlay?,
     accentArgb: Int,
     workspaceArgb: Int,
     onCreated: (DrawingView) -> Unit,
@@ -336,11 +291,8 @@ private fun CanvasHost(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             val frame = FrameLayout(ctx)
-            val overlay = InkOverlay(ctx)
-            frame.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             val view = DrawingView(ctx, callbacks)
             frame.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            view.inkOverlay = overlay
             drawingView = view
             onCreated(view)
             ctx.findActivity()?.let { activity ->
@@ -351,6 +303,7 @@ private fun CanvasHost(
         update = {
             val view = drawingView ?: return@AndroidView
             view.editor = vm.editor
+            view.inkOverlay = inkOverlay
             view.brush = state.brush
             view.tool = state.tool
             view.fingerDrawing = state.fingerDrawing
@@ -528,10 +481,12 @@ private fun ColorPalette(
 @Composable
 private fun LayerStrip(
     state: EditorUiState,
+    gripModifier: Modifier,
     onSelect: (String) -> Unit,
     onOpenPanel: () -> Unit,
 ) {
-    ChromePanel(shape = RoundedCornerShape(24.dp)) {
+    // The whole strip is the grip: a drag moves it, a tap still selects a layer.
+    ChromePanel(gripModifier, shape = RoundedCornerShape(24.dp)) {
         Column(
             Modifier.padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -630,6 +585,85 @@ private fun BrushControls(
             puck()
             panels()
         }
+    }
+}
+
+/** The tool rail and the live layer strip; either can be dragged to any edge and height. */
+@Composable
+private fun EditorSidePanels(
+    state: EditorUiState,
+    vm: EditorViewModel,
+    chrome: Boolean,
+    lite: Boolean,
+) {
+    SidePanels(
+        railVisible = chrome,
+        stripVisible = chrome && !state.showLayers,
+        rail = Dock(state.settings.railSide, state.settings.railOffset),
+        strip = Dock(state.settings.stripEdge, state.settings.stripOffset),
+        onRailMoved = { vm.moveRail(it.side, it.offset) },
+        onStripMoved = { vm.moveStrip(it.side, it.offset) },
+        railContent = { grip ->
+            ToolRail(
+                kind = state.brush.kind,
+                lastDrawingKind = state.lastBrush,
+                tool = state.tool,
+                lite = lite,
+                gripModifier = grip,
+                onKind = { vm.setBrushKind(it) },
+                onEyedropper = { vm.setTool(if (state.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER) },
+                onFill = { vm.setTool(if (state.tool == Tool.FILL) Tool.DRAW else Tool.FILL) },
+            )
+        },
+        stripContent = { grip ->
+            LayerStrip(state, grip, onSelect = vm::selectLayer, onOpenPanel = vm::toggleLayersPanel)
+        },
+    )
+}
+
+/** The full layers panel, docked top-right and clear of the tool rail. */
+@Composable
+private fun BoxScope.LayersPanelHost(
+    visible: Boolean,
+    state: EditorUiState,
+    vm: EditorViewModel,
+    onAddReference: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = Liquid.enter,
+        exit = Liquid.exit,
+        modifier =
+            Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                // Leave room for the tool rail when it is docked on the right.
+                .padding(
+                    top = 76.dp,
+                    end = if (state.settings.railSide == DockSide.RIGHT) EdgeGap + 72.dp else EdgeGap,
+                    bottom = 104.dp,
+                ),
+    ) {
+        LayersPanel(
+            state = state,
+            onSelect = vm::selectLayer,
+            onAdd = vm::addLayer,
+            onAddReference = onAddReference,
+            onDelete = vm::deleteLayer,
+            onMove = vm::moveLayer,
+            onToggleVisible = vm::toggleVisible,
+            onToggleLock = vm::toggleLocked,
+            onOpacity = vm::setLayerOpacity,
+            onDuplicate = vm::duplicateLayer,
+            onMergeDown = vm::mergeDown,
+            onClear = vm::clearLayer,
+            onToggleGrayscale = vm::toggleGrayscale,
+            onToggleExport = vm::toggleExport,
+            onRename = vm::renameLayer,
+            onTransform = vm::beginTransform,
+            onFloat = vm::openLayerInFloating,
+            onClose = vm::toggleLayersPanel,
+        )
     }
 }
 

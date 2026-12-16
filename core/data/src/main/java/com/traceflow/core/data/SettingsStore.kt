@@ -3,6 +3,7 @@ package com.traceflow.core.data
 import android.content.Context
 import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.BrushKind
+import com.traceflow.core.domain.model.DockSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +70,8 @@ object SettingsCodec {
         val uiMode: String? = null,
         val railSide: String? = null,
         val railOffset: Float? = null,
+        val stripSide: String? = null,
+        val stripOffset: Float? = null,
         val holdToSnap: Boolean? = null,
         val lowLatencyInk: Boolean? = null,
         val drawingSound: Boolean? = null,
@@ -94,6 +97,8 @@ object SettingsCodec {
                 uiMode = s.uiMode.name,
                 railSide = s.railSide.name,
                 railOffset = s.railOffset,
+                stripSide = s.stripSide?.name,
+                stripOffset = s.stripOffset,
                 holdToSnap = s.holdToSnap,
                 lowLatencyInk = s.lowLatencyInk,
                 drawingSound = s.drawingSound,
@@ -127,11 +132,16 @@ object SettingsCodec {
             uiMode = enumOr(e.uiMode, d.uiMode),
             railSide = enumOr(e.railSide, d.railSide),
             railOffset = e.railOffset ?: d.railOffset,
+            stripSide = dockSideOrNull(e.stripSide),
+            stripOffset = e.stripOffset ?: d.stripOffset,
             holdToSnap = e.holdToSnap ?: d.holdToSnap,
             lowLatencyInk = e.lowLatencyInk ?: d.lowLatencyInk,
             drawingSound = e.drawingSound ?: d.drawingSound,
         ).sanitized()
     }
+
+    /** A saved edge, or null when none was saved (the strip then follows the rail). */
+    private fun dockSideOrNull(name: String?): DockSide? = DockSide.entries.firstOrNull { it.name == name }
 
     private inline fun <reified E : Enum<E>> enumOr(
         name: String?,
