@@ -49,6 +49,8 @@ import com.traceflow.ui.components.ChromePanel
 import com.traceflow.ui.components.EraserIcon
 import com.traceflow.ui.components.RailDivider
 import com.traceflow.ui.components.ToolButton
+import com.traceflow.ui.glass.LensHost
+import com.traceflow.ui.glass.lensTarget
 import com.traceflow.ui.theme.TfColors
 import kotlin.math.roundToInt
 
@@ -77,40 +79,73 @@ fun ToolRail(
     onFill: () -> Unit,
 ) {
     ChromePanel(shape = RoundedCornerShape(28.dp)) {
-        Column(
-            Modifier.padding(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Box(
-                gripModifier
-                    .size(width = 44.dp, height = 20.dp)
-                    .semantics { contentDescription = "Drag to move the toolbar" },
-                contentAlignment = Alignment.Center,
+        // The liquid lens springs to the selected tool.
+        LensHost { lens ->
+            Column(
+                Modifier.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(Icons.Rounded.DragHandle, null, tint = TfColors.TextMuted, modifier = Modifier.size(18.dp))
-            }
-            val drawing = tool == Tool.DRAW
-            if (lite) {
-                ToolButton(
-                    lastDrawingKind.icon(),
-                    "Brush",
-                    { onKind(lastDrawingKind) },
-                    selected = drawing && kind != BrushKind.ERASER,
-                )
-                ToolButton(
-                    EraserIcon,
-                    "Eraser",
-                    { onKind(BrushKind.ERASER) },
-                    selected = drawing && kind == BrushKind.ERASER,
-                )
-            } else {
-                BrushKind.entries.forEach { k ->
-                    ToolButton(k.icon(), k.label, { onKind(k) }, selected = drawing && kind == k)
+                Box(
+                    gripModifier
+                        .size(width = 44.dp, height = 20.dp)
+                        .semantics { contentDescription = "Drag to move the toolbar" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.DragHandle, null, tint = TfColors.TextMuted, modifier = Modifier.size(18.dp))
                 }
-                RailDivider()
-                ToolButton(Icons.Rounded.FormatColorFill, "Fill", onFill, selected = tool == Tool.FILL)
-                ToolButton(Icons.Rounded.Colorize, "Eyedropper", onEyedropper, selected = tool == Tool.EYEDROPPER)
+                val drawing = tool == Tool.DRAW
+                if (lite) {
+                    val brushOn = drawing && kind != BrushKind.ERASER
+                    val eraserOn = drawing && kind == BrushKind.ERASER
+                    ToolButton(
+                        lastDrawingKind.icon(),
+                        "Brush",
+                        { onKind(lastDrawingKind) },
+                        Modifier.lensTarget(lens, brushOn),
+                        selected = brushOn,
+                        bubble = false,
+                    )
+                    ToolButton(
+                        EraserIcon,
+                        "Eraser",
+                        { onKind(BrushKind.ERASER) },
+                        Modifier.lensTarget(lens, eraserOn),
+                        selected = eraserOn,
+                        bubble = false,
+                    )
+                } else {
+                    BrushKind.entries.forEach { k ->
+                        val on = drawing && kind == k
+                        ToolButton(
+                            k.icon(),
+                            k.label,
+                            { onKind(k) },
+                            Modifier.lensTarget(lens, on),
+                            selected = on,
+                            bubble = false,
+                        )
+                    }
+                    RailDivider()
+                    val fillOn = tool == Tool.FILL
+                    val pickOn = tool == Tool.EYEDROPPER
+                    ToolButton(
+                        Icons.Rounded.FormatColorFill,
+                        "Fill",
+                        onFill,
+                        Modifier.lensTarget(lens, fillOn),
+                        selected = fillOn,
+                        bubble = false,
+                    )
+                    ToolButton(
+                        Icons.Rounded.Colorize,
+                        "Eyedropper",
+                        onEyedropper,
+                        Modifier.lensTarget(lens, pickOn),
+                        selected = pickOn,
+                        bubble = false,
+                    )
+                }
             }
         }
     }

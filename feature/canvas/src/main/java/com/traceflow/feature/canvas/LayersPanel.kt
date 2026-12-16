@@ -147,7 +147,8 @@ fun LayersPanel(
         var text by remember(layer.id) { mutableStateOf(layer.name) }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            containerColor = TfColors.PanelHigh,
+            containerColor = TfColors.GlassFrost,
+            shape = RoundedCornerShape(30.dp),
             title = { Text("Rename layer") },
             text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
             confirmButton = { TextButton(onClick = { onRename(layer.id, text); renaming = null }) { Text("Rename") } },
@@ -241,8 +242,8 @@ private fun LayerRow(
                 DropdownMenu(
                     expanded = menu,
                     onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = TfColors.PanelHigh,
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = TfColors.GlassFrost,
                 ) {
                     LayerMenuItem("Move up", Icons.Rounded.KeyboardArrowUp) { menu = false; onUp() }
                     LayerMenuItem("Move down", Icons.Rounded.KeyboardArrowDown) { menu = false; onDown() }

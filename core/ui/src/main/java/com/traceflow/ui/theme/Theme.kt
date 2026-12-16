@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.traceflow.core.domain.model.ThemeMode
+import com.traceflow.ui.glass.LocalGlassLight
+import com.traceflow.ui.glass.rememberGlassLight
 
 // Colour slots read like constants at call sites (TfColors.Panel); one slot per theme colour.
 
@@ -41,9 +43,20 @@ class TfPalette(
     val TextMuted: Color,
     val AccentSoft: Color,
     val Teal: Color,
+    val Accent: Color,
+    val AccentEnd: Color,
+    val OnAccent: Color,
+    // Liquid Glass: tint over the bent backdrop, rim highlights, glint, shadow, the selection lens.
+    val GlassTint: Color,
+    val GlassRim: Color,
+    val GlassRimSoft: Color,
+    val GlassGlint: Color,
+    val GlassShadow: Color,
+    val LensFill: Color,
+    /** Glass with nothing to bend (dialogs, menus): frosted and more opaque so text stays readable. */
+    val GlassFrost: Color,
+    val Aurora: List<Color>,
 ) {
-    val Accent = Color(0xFFFF7A4D)
-    val OnAccent = Color(0xFF1A0E09)
     val Paper = Color(0xFFF4F4F2)
     val Danger = Color(0xFFE5484D)
 }
@@ -51,33 +64,56 @@ class TfPalette(
 val DarkPalette =
     TfPalette(
         isDark = true,
-        Workspace = Color(0xFF17181B),
-        Background = Color(0xFF141517),
-        Panel = Color(0xFF232428),
-        PanelHigh = Color(0xFF2D2F34),
-        PanelHighest = Color(0xFF383A40),
-        Stroke = Color(0xFF3C3E44),
-        Hairline = Color.White.copy(alpha = 0.08f),
-        Text = Color(0xFFEDEDEF),
-        TextMuted = Color(0xFF9EA1AA),
-        AccentSoft = Color(0xFF4A2A1F),
-        Teal = Color(0xFF5CC8C2),
+        Workspace = Color(0xFF0B0C12),
+        Background = Color(0xFF06070C),
+        Panel = Color(0xFF1C1C24),
+        PanelHigh = Color(0xFF26262F),
+        PanelHighest = Color(0xFF32323D),
+        Stroke = Color(0xFF3A3A46),
+        Hairline = Color.White.copy(alpha = 0.09f),
+        Text = Color(0xFFF5F5F7),
+        TextMuted = Color(0xFFB4B6C2),
+        AccentSoft = Color(0x389D8FFF),
+        Teal = Color(0xFF64D2FF),
+        Accent = Color(0xFF9D8FFF),
+        AccentEnd = Color(0xFFFF6EC7),
+        OnAccent = Color(0xFF120E2E),
+        // Smoke-tinted glass, so light text stays readable even over a white drawing page.
+        GlassTint = Color(0x8C2A2A34),
+        GlassRim = Color.White.copy(alpha = 0.62f),
+        GlassRimSoft = Color.White.copy(alpha = 0.3f),
+        GlassGlint = Color.White.copy(alpha = 0.12f),
+        GlassShadow = Color.Black.copy(alpha = 0.6f),
+        LensFill = Color.White.copy(alpha = 0.2f),
+        GlassFrost = Color(0xD91E1E26),
+        Aurora = listOf(Color(0xFF5B3DF5), Color(0xFFD6338F), Color(0xFF0A6CFF), Color(0xFFFF9F0A)),
     )
 
 val LightPalette =
     TfPalette(
         isDark = false,
-        Workspace = Color(0xFFD9DADE),
-        Background = Color(0xFFF3F3F5),
+        Workspace = Color(0xFFE4E6F2),
+        Background = Color(0xFFEEF0FB),
         Panel = Color(0xFFFFFFFF),
-        PanelHigh = Color(0xFFF0F0F3),
-        PanelHighest = Color(0xFFE2E3E8),
-        Stroke = Color(0xFFD3D5DA),
-        Hairline = Color.Black.copy(alpha = 0.08f),
-        Text = Color(0xFF1B1C1F),
-        TextMuted = Color(0xFF5F626B),
-        AccentSoft = Color(0xFFFFE2D6),
-        Teal = Color(0xFF138A84),
+        PanelHigh = Color(0xFFF2F2F8),
+        PanelHighest = Color(0xFFE3E4EE),
+        Stroke = Color(0xFFD3D5E0),
+        Hairline = Color(0x14111326),
+        Text = Color(0xFF111326),
+        TextMuted = Color(0xFF4D5170),
+        AccentSoft = Color(0x246D5DFC),
+        Teal = Color(0xFF0A84FF),
+        Accent = Color(0xFF6D5DFC),
+        AccentEnd = Color(0xFFFF6EC7),
+        OnAccent = Color.White,
+        GlassTint = Color(0x1FFFFFFF),
+        GlassRim = Color.White.copy(alpha = 0.98f),
+        GlassRimSoft = Color.White.copy(alpha = 0.55f),
+        GlassGlint = Color.White.copy(alpha = 0.4f),
+        GlassShadow = Color(0x3328286E),
+        LensFill = Color.White.copy(alpha = 0.6f),
+        GlassFrost = Color(0xD9F8F8FD),
+        Aurora = listOf(Color(0xFF8F7BFF), Color(0xFFFF8FD1), Color(0xFF5FD0FF), Color(0xFFFFD27A)),
     )
 
 val LocalTfPalette = staticCompositionLocalOf { DarkPalette }
@@ -93,7 +129,7 @@ private fun schemeFor(p: TfPalette) =
             primary = p.Accent,
             onPrimary = p.OnAccent,
             primaryContainer = p.AccentSoft,
-            onPrimaryContainer = Color(0xFFFFD9CC),
+            onPrimaryContainer = Color(0xFFE6E1FF),
             secondary = p.Teal,
             background = p.Background,
             onBackground = p.Text,
@@ -112,10 +148,10 @@ private fun schemeFor(p: TfPalette) =
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFFD9541F),
-            onPrimary = Color.White,
+            primary = p.Accent,
+            onPrimary = p.OnAccent,
             primaryContainer = p.AccentSoft,
-            onPrimaryContainer = Color(0xFF3A1406),
+            onPrimaryContainer = Color(0xFF221A6B),
             secondary = p.Teal,
             background = p.Background,
             onBackground = p.Text,
@@ -146,7 +182,8 @@ private val Shapes =
 private val Type =
     Typography().let { base ->
         base.copy(
-            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+            // Large titles, Apple-style: bold and tight.
+            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
             headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
             titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -171,7 +208,8 @@ fun TraceFlowTheme(
     content: @Composable () -> Unit,
 ) {
     val palette = if (isDarkTheme(mode)) DarkPalette else LightPalette
-    CompositionLocalProvider(LocalTfPalette provides palette) {
+    val light = rememberGlassLight()
+    CompositionLocalProvider(LocalTfPalette provides palette, LocalGlassLight provides light) {
         MaterialTheme(colorScheme = schemeFor(palette), shapes = Shapes, typography = Type, content = content)
     }
 }

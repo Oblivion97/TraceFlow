@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -23,8 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -32,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +46,13 @@ import com.traceflow.core.domain.model.PressureCurveKind
 import com.traceflow.core.domain.model.SideButtonAction
 import com.traceflow.core.domain.model.ThemeMode
 import com.traceflow.core.domain.model.UiMode
+import com.traceflow.ui.glass.GlassAurora
+import com.traceflow.ui.glass.GlassCircleButton
+import com.traceflow.ui.glass.GlassPanel
+import com.traceflow.ui.glass.LargeTitle
+import com.traceflow.ui.glass.LocalBackdrop
+import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import kotlin.math.roundToInt
 
@@ -61,31 +68,33 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-    Box(Modifier.fillMaxSize().background(TfColors.Background), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
-            contentPadding =
-                PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = insets.calculateTopPadding() + 12.dp,
-                    bottom = insets.calculateBottomPadding() + 32.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onBack,
-                    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = TfColors.Text) }
-                    Spacer(Modifier.width(4.dp))
-                    Text("Settings", style = MaterialTheme.typography.headlineMedium, color = TfColors.Text)
+    val aurora = rememberBackdrop()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        GlassAurora(Modifier.fillMaxSize().backdropSource(aurora))
+        CompositionLocalProvider(LocalBackdrop provides aurora) {
+            LazyColumn(
+                modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
+                contentPadding =
+                    PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = insets.calculateTopPadding() + 12.dp,
+                        bottom = insets.calculateBottomPadding() + 32.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Column {
+                        GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                        Spacer(Modifier.height(12.dp))
+                        LargeTitle("Settings", Modifier.padding(start = 4.dp))
+                    }
                 }
+                item { AppearanceSection(settings, onChange) }
+                item { DrawingSection(settings, onChange) }
+                item { PenSection(settings, onChange) }
+                item { FilesSection(settings, onChange) }
             }
-            item { AppearanceSection(settings, onChange) }
-            item { DrawingSection(settings, onChange) }
-            item { PenSection(settings, onChange) }
-            item { FilesSection(settings, onChange) }
         }
     }
 }
@@ -218,13 +227,10 @@ private fun Section(
             color = TfColors.TextMuted,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 8.dp),
         )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(TfColors.Panel)
-                .padding(vertical = 4.dp),
-        ) { content() }
+        // Inset grouped glass, like iOS settings.
+        GlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), elevation = 8.dp) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
+        }
     }
 }
 

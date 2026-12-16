@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import com.traceflow.core.domain.ExportFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -38,13 +39,21 @@ object ImageIO {
         context: Context,
         bitmap: Bitmap,
         displayName: String,
+    ): Uri = export(context, bitmap, displayName, ExportFormat.PNG)
+
+    /** Saves [bitmap] in [format] to Pictures/TraceFlow, visible in the phone's Gallery. */
+    suspend fun export(
+        context: Context,
+        bitmap: Bitmap,
+        displayName: String,
+        format: ExportFormat,
     ): Uri =
         withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
             val values =
                 ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "$displayName.png")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "$displayName.${format.extension}")
+                    put(MediaStore.Images.Media.MIME_TYPE, format.mime)
                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TraceFlow")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
@@ -52,7 +61,12 @@ object ImageIO {
                 resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Could not create the image file")
             try {
-                resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                resolver.openOutputStream(uri)?.use {
+                    when (format) {
+                        ExportFormat.PNG -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        ExportFormat.JPEG -> bitmap.compress(Bitmap.CompressFormat.JPEG, ExportFormat.JPEG_QUALITY, it)
+                    }
+                }
                     ?: error("Could not write the image file")
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)

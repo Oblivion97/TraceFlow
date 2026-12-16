@@ -7,11 +7,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,34 +25,44 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,84 +71,130 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.traceflow.core.data.ImageIO
 import com.traceflow.core.data.ProjectInfo
 import com.traceflow.core.domain.MemoryBudget
+import com.traceflow.core.domain.TextSearch
+import com.traceflow.core.domain.TraceOptions
 import com.traceflow.core.domain.model.CANVAS_PRESETS
 import com.traceflow.core.domain.model.CanvasPreset
-import com.traceflow.ui.components.ChromePanel
 import com.traceflow.ui.components.TraceFlowLogo
+import com.traceflow.ui.glass.GlassAurora
+import com.traceflow.ui.glass.GlassCircleButton
+import com.traceflow.ui.glass.GlassDialog
+import com.traceflow.ui.glass.GlassPanel
+import com.traceflow.ui.glass.LargeTitle
+import com.traceflow.ui.glass.LocalBackdrop
+import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import java.io.File
+import kotlin.math.roundToInt
 
 @Composable
 fun GalleryScreen(
     vm: GalleryViewModel,
     onOpen: (File) -> Unit,
     onNewCanvas: (Int, Int) -> Unit,
-    onTrace: (android.net.Uri) -> Unit,
+    onTrace: (android.net.Uri, TraceOptions) -> Unit,
     onSettings: () -> Unit,
     /** The size chosen in Settings; listed first in New canvas. */
     defaultCanvas: Pair<Int, Int>,
 ) {
-    val projects by vm.projects.collectAsState()
+    val all by vm.projects.collectAsState()
+    var query by remember { mutableStateOf("") }
+    val projects = remember(all, query) { all.filter { TextSearch.matches(it.name, query) } }
     var showNew by remember { mutableStateOf(false) }
+    var tracing by remember { mutableStateOf<android.net.Uri?>(null) }
     LaunchedEffect(Unit) { vm.refresh() }
 
     val pickPhoto =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri != null) onTrace(uri)
+            // A set-up step first: how visible the photo is, and whether it's grey.
+            if (uri != null) tracing = uri
         }
     val trace = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-    Box(Modifier.fillMaxSize().background(TfColors.Background)) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding =
-                PaddingValues(
-                    start = 24.dp,
-                    end = 24.dp,
-                    top = insets.calculateTopPadding() + 24.dp,
-                    bottom = insets.calculateBottomPadding() + 24.dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { Header(projects.size, onSettings) }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                ActionCards(onTrace = trace, onNew = { showNew = true })
-            }
-            if (projects.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { EmptyState() }
-            } else {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "Recent",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TfColors.TextMuted,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+    val aurora = rememberBackdrop()
+    Box(Modifier.fillMaxSize()) {
+        // The aurora is what the glass tiles bend; the list scrolls over it.
+        GlassAurora(Modifier.fillMaxSize().backdropSource(aurora))
+        CompositionLocalProvider(LocalBackdrop provides aurora) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(150.dp),
+                contentPadding =
+                    PaddingValues(
+                        start = 24.dp,
+                        end = 24.dp,
+                        top = insets.calculateTopPadding() + 24.dp,
+                        bottom = insets.calculateBottomPadding() + 24.dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) { Header(all.size, onSettings) }
+                if (all.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { SearchCapsule(query) { query = it } }
                 }
-                items(projects, key = { it.file.absolutePath }) { p ->
-                    ProjectCard(p, vm, onOpen = { onOpen(p.file) })
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ActionCards(onTrace = trace, onNew = { showNew = true })
+                }
+                if (all.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyState() }
+                } else if (projects.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "No drawings match “$query”",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TfColors.TextMuted,
+                        )
+                    }
+                } else {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Recent",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TfColors.Text,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                    items(projects, key = { it.file.absolutePath }) { p ->
+                        ProjectCard(p, vm, onOpen = { onOpen(p.file) })
+                    }
                 }
             }
         }
     }
 
+    tracing?.let { uri ->
+        TraceSetupSheet(
+            uri = uri,
+            onStart = { options ->
+                tracing = null
+                onTrace(uri, options)
+            },
+            onDismiss = { tracing = null },
+        )
+    }
     if (showNew) {
         NewCanvasDialog(
             defaultCanvas = defaultCanvas,
@@ -156,64 +210,42 @@ private fun Header(
     count: Int,
     onSettings: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TraceFlowLogo(48.dp)
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text("TraceFlow", style = MaterialTheme.typography.headlineMedium, color = TfColors.Text)
-            Text(
-                when (count) {
-                    0 -> "Your gallery is empty"
-                    1 -> "1 drawing"
-                    else -> "$count drawings"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = TfColors.TextMuted,
-            )
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TraceFlowLogo(36.dp)
+            Spacer(Modifier.weight(1f))
+            GlassCircleButton(Icons.Rounded.Settings, "Settings", onSettings)
         }
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = TfColors.TextMuted) }
+        Spacer(Modifier.height(10.dp))
+        LargeTitle("Library")
+        Text(
+            when (count) {
+                0 -> "Your gallery is empty"
+                1 -> "1 drawing"
+                else -> "$count drawings"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = TfColors.TextMuted,
+        )
     }
 }
 
-/** The two big entry points. Side by side on tablets; stacked on phones so titles never wrap. */
+/** The two big entry points, as glass tiles side by side. */
 @Composable
 private fun ActionCards(
     onTrace: () -> Unit,
     onNew: () -> Unit,
 ) {
-    BoxWithConstraints {
-        val trace: @Composable (Modifier) -> Unit = { m ->
-            ActionCard(
-                title = "Trace a photo",
-                subtitle = "Draw over any picture",
-                icon = Icons.Rounded.AddPhotoAlternate,
-                accent = true,
-                onClick = onTrace,
-                modifier = m,
-            )
-        }
-        val blank: @Composable (Modifier) -> Unit = { m ->
-            ActionCard(
-                title = "New canvas",
-                subtitle = "Start from a blank page",
-                icon = Icons.Rounded.Add,
-                accent = false,
-                onClick = onNew,
-                modifier = m,
-            )
-        }
-        if (maxWidth < 600.dp) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                trace(Modifier.fillMaxWidth())
-                blank(Modifier.fillMaxWidth())
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                trace(Modifier.weight(1f))
-                blank(Modifier.weight(1f))
-            }
-        }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ActionCard(
+            "Trace a photo",
+            "Draw over any picture",
+            Icons.Rounded.AddPhotoAlternate,
+            true,
+            onTrace,
+            Modifier.weight(1f),
+        )
+        ActionCard("New canvas", "Start from a blank page", Icons.Rounded.Add, false, onNew, Modifier.weight(1f))
     }
 }
 
@@ -226,48 +258,36 @@ private fun ActionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    val bg =
+    val iconBg =
         if (accent) {
-            Brush.linearGradient(listOf(TfColors.Accent, Color(0xFFFF5A6E)))
+            Brush.linearGradient(listOf(TfColors.Accent, TfColors.AccentEnd))
         } else {
-            Brush.linearGradient(listOf(TfColors.PanelHigh, TfColors.Panel))
+            Brush.linearGradient(listOf(TfColors.LensFill, TfColors.LensFill))
         }
-    val fg = if (accent) TfColors.OnAccent else TfColors.Text
-    Row(
-        modifier
-            .heightIn(min = 88.dp)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, if (accent) Color.Transparent else TfColors.Hairline, shape)
-            .clickable(onClick = onClick)
-            .padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(if (accent) Color.White.copy(alpha = 0.25f) else TfColors.PanelHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(26.dp))
-        }
-        Spacer(Modifier.width(16.dp))
-        Column {
+    GlassPanel(modifier.heightIn(min = 120.dp), shape = RoundedCornerShape(26.dp)) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp)) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
+                Icon(
+                    icon,
+                    null,
+                    tint = if (accent) TfColors.OnAccent else TfColors.Text,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             // One line each: a title broken over two lines reads as two separate labels.
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge,
-                color = fg,
+                style = MaterialTheme.typography.titleMedium,
+                color = TfColors.Text,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = fg.copy(alpha = 0.75f),
+                style = MaterialTheme.typography.labelMedium,
+                color = TfColors.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -304,16 +324,16 @@ private fun ProjectCard(
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
 
     Column {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.8f)
+                .shadow(10.dp, shape, ambientColor = TfColors.GlassShadow, spotColor = TfColors.GlassShadow)
                 .clip(shape)
                 .background(TfColors.Paper)
-                .border(1.dp, TfColors.Hairline, shape)
                 .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
@@ -353,8 +373,8 @@ private fun ProjectCard(
                 DropdownMenu(
                     expanded = menu,
                     onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = TfColors.PanelHigh,
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = TfColors.GlassFrost,
                 ) {
                     DropdownMenuItem(
                         text = { Text("Rename") },
@@ -375,7 +395,8 @@ private fun ProjectCard(
         var text by remember { mutableStateOf(p.name) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            containerColor = TfColors.PanelHigh,
+            containerColor = TfColors.GlassFrost,
+            shape = RoundedCornerShape(30.dp),
             title = { Text("Rename") },
             text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
             confirmButton = { TextButton(onClick = { renaming = false; vm.rename(p.file, text) }) { Text("Rename") } },
@@ -385,7 +406,8 @@ private fun ProjectCard(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            containerColor = TfColors.PanelHigh,
+            containerColor = TfColors.GlassFrost,
+            shape = RoundedCornerShape(30.dp),
             title = { Text("Delete “${p.name}”?") },
             text = { Text("This can't be undone.") },
             confirmButton = {
@@ -405,8 +427,8 @@ private fun NewCanvasDialog(
     onPick: (CanvasPreset) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        ChromePanel(shape = RoundedCornerShape(28.dp), modifier = Modifier.widthIn(max = 560.dp)) {
+    GlassDialog(onDismissRequest = onDismiss) {
+        run {
             Column(Modifier.padding(24.dp)) {
                 Text("New canvas", style = MaterialTheme.typography.titleLarge)
                 Text(
@@ -456,7 +478,7 @@ private fun PresetTile(
     Column(
         modifier
             .clip(shape)
-            .background(TfColors.PanelHigh)
+            .background(TfColors.LensFill)
             .clickable(enabled = fits, onClick = onClick)
             .alpha(if (fits) 1f else 0.45f)
             .padding(12.dp),
@@ -481,3 +503,138 @@ private fun PresetTile(
         )
     }
 }
+
+/** Glass search field that filters drawings by name. */
+@Composable
+private fun SearchCapsule(
+    query: String,
+    onQuery: (String) -> Unit,
+) {
+    GlassPanel(Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(percent = 50), elevation = 6.dp) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = TfColors.TextMuted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text("Search drawings", style = MaterialTheme.typography.bodyLarge, color = TfColors.TextMuted)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = TfColors.Text),
+                    cursorBrush = SolidColor(TfColors.Accent),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search drawings" },
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQuery("") },
+                ) { Icon(Icons.Rounded.Close, "Clear search", tint = TfColors.TextMuted) }
+            }
+        }
+    }
+}
+
+/**
+ * Set-up before tracing: see the photo as it will look as a reference, choose how visible it is and
+ * whether it's grey. The reference rules don't change: locked, not exported, opacity adjustable later.
+ */
+@Composable
+private fun TraceSetupSheet(
+    uri: android.net.Uri,
+    onStart: (TraceOptions) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val preview by produceState<android.graphics.Bitmap?>(null, uri) {
+        value = runCatching { ImageIO.decode(context, uri, PREVIEW_SIDE) }.getOrNull()
+    }
+    var opacity by remember { mutableFloatStateOf(TraceOptions.DEFAULT_OPACITY) }
+    var grayscale by remember { mutableStateOf(false) }
+    GlassDialog(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Set up your reference", style = MaterialTheme.typography.titleLarge, color = TfColors.Text)
+            val ratio = preview?.let { it.width.toFloat() / it.height } ?: 0.8f
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(TfColors.Paper),
+            ) {
+                preview?.let {
+                    val gray = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                    Image(
+                        it.asImageBitmap(),
+                        contentDescription = "Your photo as a reference",
+                        contentScale = ContentScale.Fit,
+                        alpha = opacity,
+                        colorFilter = if (grayscale) gray else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Visibility",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TfColors.Text,
+                    modifier = Modifier.width(96.dp),
+                )
+                Slider(
+                    value = opacity,
+                    onValueChange = { opacity = it },
+                    valueRange = 0.1f..1f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = TfColors.Accent, activeTrackColor = TfColors.Accent),
+                )
+                Text(
+                    "${(opacity * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TfColors.TextMuted,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Grayscale", style = MaterialTheme.typography.bodyLarge, color = TfColors.Text)
+                    Text(
+                        "Easier to see your lines over a colourful photo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TfColors.TextMuted,
+                    )
+                }
+                Switch(
+                    checked = grayscale,
+                    onCheckedChange = { grayscale = it },
+                    colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
+                )
+            }
+            Text(
+                "The photo stays locked and isn't exported. You can change all of this later in Layers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TfColors.TextMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Cancel", color = TfColors.TextMuted) }
+                Button(
+                    onClick = { onStart(TraceOptions(opacity, grayscale)) },
+                    enabled = preview != null,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = TfColors.Accent,
+                            contentColor = TfColors.OnAccent,
+                        ),
+                    modifier = Modifier.weight(1.4f),
+                ) { Text("Start tracing") }
+            }
+        }
+    }
+}
+
+private const val PREVIEW_SIDE = 1024

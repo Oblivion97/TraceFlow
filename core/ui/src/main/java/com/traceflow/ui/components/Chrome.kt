@@ -3,7 +3,6 @@ package com.traceflow.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -20,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -47,24 +45,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.traceflow.ui.glass.GlassPanel
 import com.traceflow.ui.theme.TfColors
 
-/** Translucent floating panel used for every piece of editor chrome. */
+/** Floating Liquid Glass panel used for every piece of chrome. */
 @Composable
 fun ChromePanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(percent = 50),
     content: @Composable () -> Unit,
 ) {
-    Surface(
-        modifier = modifier.border(1.dp, TfColors.Hairline, shape),
-        shape = shape,
-        // Opaque on purpose: translucent chrome turns two-toned where it straddles the canvas edge.
-        color = TfColors.Panel,
-        contentColor = TfColors.Text,
-        shadowElevation = 10.dp,
-        content = content,
-    )
+    GlassPanel(modifier, shape) { content() }
 }
 
 /** Round icon button with a clear "selected" state (accent fill), like a tool rail. */
@@ -77,14 +68,18 @@ fun ToolButton(
     selected: Boolean = false,
     enabled: Boolean = true,
     size: Dp = 44.dp,
+    bubble: Boolean = true,
 ) {
-    val bg by animateColorAsState(if (selected) TfColors.Accent else Color.Transparent, label = "toolBg")
+    // Selected tools sit in a glass lens, like Apple's selection; the icon takes the accent.
+    // In a LensHost the liquid lens marks the selection, so the button draws no bubble of its own.
+    val lens by animateColorAsState(if (selected && bubble) TfColors.LensFill else Color.Transparent, label = "toolBg")
     val fg =
         when {
             !enabled -> TfColors.TextMuted.copy(alpha = 0.35f)
-            selected -> TfColors.OnAccent
+            selected -> TfColors.Accent
             else -> TfColors.Text
         }
+    val bg = lens
     Box(
         modifier
             .size(size)

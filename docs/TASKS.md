@@ -35,7 +35,7 @@ Gate: trace a photo on the S26 Ultra and export the art without the photo; no cr
 - [x] **P1-07 Crash-safe saving** — On start, recover or clean `.tmp` files; keep the previous good file until
   the new one is written. AC: killing the app mid-save never loses the last saved version (test with a
   fake failing stream).
-- [ ] **P1-08 CI** — GitHub Actions: build, unit tests, ktlint, detekt, upload debug APK. AC: badge in README.
+- [x] **P1-08 CI** — GitHub Actions: build, unit tests, ktlint, detekt, upload debug APK. AC: badge in README.
 - [x] **P1-10 Modern UI (Sketchbook-inspired)** — Dark-first graphite theme with one warm accent; opaque
   floating chrome; vertical tool rail; brush puck (drag up/down = size, left/right = opacity, tap = sliders);
   colour puck (drag = brightness/saturation, tap = editor) + recent swatch strip; HSV square colour editor;
@@ -66,6 +66,13 @@ Gate: inking feels as fast as Samsung Notes side by side.
 - [x] **P2-07 Floating reference window** — Picture-in-picture reference viewer that can be moved, resized,
   zoomed and colour-sampled; separate from reference layers.
 - [x] **P2-08 Settings screen** — Theme, finger drawing default, autosave interval, default canvas size.
+
+## UI — Liquid Glass (owner-approved concept, 2026-12-16)
+- [ ] **UI-01 Liquid Glass interface** — Stages 1–2 done (glass engine, light/dark glass theme, Library,
+  Settings, dialogs; editor top bar with title capsule, morphing menu and colour palette, layer strip; see
+  `docs/changelog/UI-01.md`). Next (stage 3): glass transform bar and handles, colour wheel + HEX/HSB, export
+  sheet, trace-photo setup, gallery search. Later: quick tools popover (stage 4); Phase 2B/3/4/5 features
+  shown in the mockups come with their phases.
 
 ## Phase 2B — Brushes (plan: `docs/plans/brushes.md`)
 Gate: low-flow brushes build tone gradually; sketch, ink and paint sets feel distinct; ink latency still

@@ -14,6 +14,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -29,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -37,10 +42,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -51,15 +56,12 @@ import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,10 +74,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.traceflow.core.domain.model.DockSide
@@ -85,6 +88,12 @@ import com.traceflow.ui.components.BarDivider
 import com.traceflow.ui.components.ChromePanel
 import com.traceflow.ui.components.ColorDot
 import com.traceflow.ui.components.ToolButton
+import com.traceflow.ui.glass.GlassCircleButton
+import com.traceflow.ui.glass.GlassMenuItem
+import com.traceflow.ui.glass.LocalBackdrop
+import com.traceflow.ui.glass.MorphPopup
+import com.traceflow.ui.glass.backdropSource
+import com.traceflow.ui.glass.rememberBackdrop
 import com.traceflow.ui.theme.TfColors
 import java.util.Locale
 
@@ -101,6 +110,7 @@ fun EditorScreen(
     val state by vm.state.collectAsState()
     var showColor by remember { mutableStateOf(false) }
     var showBrushSliders by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
 
     val pickFloating =
 
@@ -131,126 +141,155 @@ fun EditorScreen(
         if (state.transforming) drawingView?.revealTransform()
     }
 
+    val backdrop = rememberBackdrop()
     Box(Modifier.fillMaxSize()) {
-        CanvasHost(state, vm, callbacks, accentArgb, workspaceArgb) { drawingView = it }
+        // The canvas is what the glass chrome bends and blurs; the chrome itself is drawn above it.
+        Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+            CanvasHost(state, vm, callbacks, accentArgb, workspaceArgb) { drawingView = it }
+        }
+        CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            // Chrome fades away while a stroke is in progress so nothing covers the line.
+            val chrome = !state.isDrawing && !state.transforming
 
-        // Chrome fades away while a stroke is in progress so nothing covers the line.
-        val chrome = !state.isDrawing && !state.transforming
+            Chrome(chrome, Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(EdgeGap)) {
+                EditorTopBar(
+                    state = state,
+                    vm = vm,
+                    lite = lite,
+                    onAddReference = launchPicker,
+                    onPaste = { drawingView?.let { if (!ImageDrop.paste(it)) vm.onNothingToPaste() } },
+                    onFit = { drawingView?.fitToScreen() },
+                    onSettings = onSettings,
+                    onFloating = {
+                        pickFloating.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onExport = { showExport = true },
+                )
+            }
 
-        Chrome(chrome, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(EdgeGap)) {
-            ChromePanel {
-                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ToolButton(Icons.Rounded.GridView, "Back to gallery", vm::close)
-                    BarDivider()
-                    ToolButton(Icons.AutoMirrored.Rounded.Undo, "Undo", vm::undo, enabled = state.canUndo)
-                    ToolButton(Icons.AutoMirrored.Rounded.Redo, "Redo", vm::redo, enabled = state.canRedo)
+// Live layer thumbnails on the side away from the tool rail.
+            Chrome(
+                chrome && !state.showLayers,
+                Modifier
+                    .align(
+                        if (state.settings.railSide == DockSide.RIGHT) Alignment.CenterStart else Alignment.CenterEnd,
+                    )
+                    .safeDrawingPadding()
+                    .padding(EdgeGap),
+            ) {
+                LayerStrip(state, onSelect = vm::selectLayer, onOpenPanel = vm::toggleLayersPanel)
+            }
+
+            MovableRail(
+                visible = chrome,
+                side = state.settings.railSide,
+                offset = state.settings.railOffset,
+                onMoved = vm::moveRail,
+            ) { grip ->
+                ToolRail(
+                    kind = state.brush.kind,
+                    lastDrawingKind = state.lastBrush,
+                    tool = state.tool,
+                    lite = lite,
+                    gripModifier = grip,
+                    onKind = { vm.setBrushKind(it) },
+                    onEyedropper = { vm.setTool(if (state.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER) },
+                    onFill = { vm.setTool(if (state.tool == Tool.FILL) Tool.DRAW else Tool.FILL) },
+                )
+            }
+
+            Chrome(chrome, Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(EdgeGap)) {
+                BrushControls(state, vm, showBrushSliders) { showBrushSliders = !showBrushSliders }
+            }
+
+            Chrome(chrome, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(EdgeGap)) {
+                var palette by remember { mutableStateOf(false) }
+                Box {
+                    ColorPuck(
+                        color = state.brush.color,
+                        onColor = { vm.setColor(it, remember = false) },
+                        onColorDone = { vm.setColor(it) },
+                        onTap = { palette = true },
+                    )
+// Tapping the colour morphs it into a glass palette of recent colours.
+                    MorphPopup(
+                        palette,
+                        onDismiss = { palette = false },
+                        alignment = Alignment.BottomEnd,
+                        collapsed = 68.dp,
+                    ) {
+                        ColorPalette(
+                            colors = state.recentColors,
+                            current = state.brush.color,
+                            onPick = { vm.setColor(it); palette = false },
+                            onMore = { palette = false; showColor = true },
+                        )
+                    }
                 }
             }
-        }
 
-        Chrome(chrome, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(EdgeGap)) {
-            TopRightBar(
-                state = state,
-                vm = vm,
-                lite = lite,
-                onAddReference = launchPicker,
-                onPaste = { drawingView?.let { if (!ImageDrop.paste(it)) vm.onNothingToPaste() } },
-                onFit = { drawingView?.fitToScreen() },
-                onSettings = onSettings,
-                onFloating = {
-                    pickFloating.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-            )
-        }
-
-        MovableRail(
-            visible = chrome,
-            side = state.settings.railSide,
-            offset = state.settings.railOffset,
-            onMoved = vm::moveRail,
-        ) { grip ->
-            ToolRail(
-                kind = state.brush.kind,
-                lastDrawingKind = state.lastBrush,
-                tool = state.tool,
-                lite = lite,
-                gripModifier = grip,
-                onKind = { vm.setBrushKind(it) },
-                onEyedropper = { vm.setTool(if (state.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER) },
-                onFill = { vm.setTool(if (state.tool == Tool.FILL) Tool.DRAW else Tool.FILL) },
-            )
-        }
-
-        Chrome(chrome, Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(EdgeGap)) {
-            BrushControls(state, vm, showBrushSliders) { showBrushSliders = !showBrushSliders }
-        }
-
-        Chrome(chrome, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(EdgeGap)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EdgeGap)) {
-                SwatchStrip(
-                    colors = state.recentColors.take(6),
-                    current = state.brush.color,
-                    onPick = vm::setColor,
-                )
-                ColorPuck(
-                    color = state.brush.color,
-                    onColor = { vm.setColor(it, remember = false) },
-                    onColorDone = { vm.setColor(it) },
-                    onTap = { showColor = true },
+            AnimatedVisibility(
+                visible = chrome && state.showLayers,
+                enter = fadeIn() + slideInHorizontally { it / 4 },
+                exit = fadeOut() + slideOutHorizontally { it / 4 },
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .safeDrawingPadding()
+                        // Leave room for the tool rail when it is docked on the right.
+                        .padding(
+                            top = 76.dp,
+                            end = if (state.settings.railSide == DockSide.RIGHT) EdgeGap + 72.dp else EdgeGap,
+                            bottom = 104.dp,
+                        ),
+            ) {
+                LayersPanel(
+                    state = state,
+                    onSelect = vm::selectLayer,
+                    onAdd = vm::addLayer,
+                    onAddReference = launchPicker,
+                    onDelete = vm::deleteLayer,
+                    onMove = vm::moveLayer,
+                    onToggleVisible = vm::toggleVisible,
+                    onToggleLock = vm::toggleLocked,
+                    onOpacity = vm::setLayerOpacity,
+                    onDuplicate = vm::duplicateLayer,
+                    onMergeDown = vm::mergeDown,
+                    onClear = vm::clearLayer,
+                    onToggleGrayscale = vm::toggleGrayscale,
+                    onToggleExport = vm::toggleExport,
+                    onRename = vm::renameLayer,
+                    onTransform = vm::beginTransform,
+                    onFloat = vm::openLayerInFloating,
+                    onClose = vm::toggleLayersPanel,
                 )
             }
-        }
 
-        AnimatedVisibility(
-            visible = chrome && state.showLayers,
-            enter = fadeIn() + slideInHorizontally { it / 4 },
-            exit = fadeOut() + slideOutHorizontally { it / 4 },
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .safeDrawingPadding()
-                    // Leave room for the tool rail when it is docked on the right.
-                    .padding(
-                        top = 76.dp,
-                        end = if (state.settings.railSide == DockSide.RIGHT) EdgeGap + 72.dp else EdgeGap,
-                        bottom = 104.dp,
-                    ),
-        ) {
-            LayersPanel(
-                state = state,
-                onSelect = vm::selectLayer,
-                onAdd = vm::addLayer,
-                onAddReference = launchPicker,
-                onDelete = vm::deleteLayer,
-                onMove = vm::moveLayer,
-                onToggleVisible = vm::toggleVisible,
-                onToggleLock = vm::toggleLocked,
-                onOpacity = vm::setLayerOpacity,
-                onDuplicate = vm::duplicateLayer,
-                onMergeDown = vm::mergeDown,
-                onClear = vm::clearLayer,
-                onToggleGrayscale = vm::toggleGrayscale,
-                onToggleExport = vm::toggleExport,
-                onRename = vm::renameLayer,
-                onTransform = vm::beginTransform,
-                onFloat = vm::openLayerInFloating,
-                onClose = vm::toggleLayersPanel,
-            )
-        }
+            TransformChrome(state.transforming, vm, Modifier.align(Alignment.BottomCenter))
 
-        TransformChrome(state.transforming, vm, Modifier.align(Alignment.BottomCenter))
+            state.floating?.let { img ->
+                FloatingReference(img, onSample = vm::sampleFloating, onClose = vm::closeFloating)
+            }
 
-        state.floating?.let { img ->
-            FloatingReference(img, onSample = vm::sampleFloating, onClose = vm::closeFloating)
-        }
-
-        if (state.busy) {
-            ChromePanel(Modifier.align(Alignment.Center)) {
-                CircularProgressIndicator(Modifier.padding(16.dp).size(32.dp), strokeWidth = 3.dp)
+            if (state.busy) {
+                ChromePanel(Modifier.align(Alignment.Center)) {
+                    CircularProgressIndicator(Modifier.padding(16.dp).size(32.dp), strokeWidth = 3.dp)
+                }
             }
         }
     }
 
+    if (showExport) {
+        ExportSheet(
+            state = state,
+            preview = vm::exportPreview,
+            onExport = { format, transparent ->
+                showExport = false
+                vm.export(format, transparent)
+            },
+            onDismiss = { showExport = false },
+        )
+    }
     if (showColor) {
         ColorPickerDialog(
             initial = state.brush.color,
@@ -338,9 +377,12 @@ private fun canvasCallbacks(
     ) = vm.fillAt(x, y)
 }
 
-/** Reference, transform (Pro only), layers and the More menu. */
+/**
+ * Apple-style top bar: back, a title capsule (drawing, active layer, save status), undo/redo, and a
+ * ••• button that morphs into the glass menu.
+ */
 @Composable
-private fun TopRightBar(
+private fun EditorTopBar(
     state: EditorUiState,
     vm: EditorViewModel,
     lite: Boolean,
@@ -349,29 +391,168 @@ private fun TopRightBar(
     onFit: () -> Unit,
     onSettings: () -> Unit,
     onFloating: () -> Unit,
+    onExport: () -> Unit,
 ) {
-    ChromePanel {
-        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!lite) {
-                ToolButton(Icons.Rounded.AddPhotoAlternate, "Add reference image", onAddReference)
-                ToolButton(Icons.Rounded.OpenWith, "Move, scale or rotate layer", { vm.beginTransform() })
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to gallery", vm::close)
+        // The title takes what it needs (ellipsized when long); the rest pushes undo/redo and ••• right.
+        Box(Modifier.weight(1f)) { TitleCapsule(state) }
+        ChromePanel {
+            Row(Modifier.padding(1.dp)) {
+                ToolButton(Icons.AutoMirrored.Rounded.Undo, "Undo", vm::undo, enabled = state.canUndo)
+                ToolButton(Icons.AutoMirrored.Rounded.Redo, "Redo", vm::redo, enabled = state.canRedo)
             }
-            ToolButton(Icons.Rounded.Layers, "Layers", vm::toggleLayersPanel, selected = state.showLayers)
-            OverflowMenu(
-                fingerDrawing = state.fingerDrawing,
-                onPaste = onPaste,
-                onSave = vm::saveNow,
-                onExport = vm::exportPng,
-                onFit = onFit,
-                onToggleFinger = vm::toggleFingerDrawing,
-                lite = lite,
-                onToggleLite = vm::toggleUiMode,
-                onSettings = onSettings,
-                onFloating = onFloating,
+        }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            GlassCircleButton(Icons.Rounded.MoreHoriz, "More", { menu = true })
+            MorphPopup(menu, onDismiss = { menu = false }, alignment = Alignment.TopEnd, collapsed = 46.dp) {
+                val close: (() -> Unit) -> Unit = { action ->
+                    menu = false
+                    action()
+                }
+                if (!lite) {
+                    GlassMenuItem("Add reference image", Icons.Rounded.AddPhotoAlternate, { close(onAddReference) })
+                    GlassMenuItem(
+                        "Move, scale or rotate layer",
+                        Icons.Rounded.OpenWith,
+                        { close { vm.beginTransform() } },
+                    )
+                }
+                GlassMenuItem("Paste image", Icons.Rounded.ContentPaste, { close(onPaste) })
+                GlassMenuItem("Floating reference…", Icons.Rounded.PictureInPictureAlt, { close(onFloating) })
+                GlassMenuItem("Save", Icons.Rounded.Save, { close(vm::saveNow) })
+                GlassMenuItem("Export…", Icons.Rounded.FileDownload, { close(onExport) })
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = TfColors.Hairline)
+                GlassMenuItem("Fit canvas to screen", Icons.Rounded.ZoomOutMap, { close(onFit) })
+                GlassMenuItem(
+                    "Finger drawing",
+                    Icons.Rounded.TouchApp,
+                    vm::toggleFingerDrawing,
+                    checked = state.fingerDrawing,
+                )
+                GlassMenuItem("Lite interface", Icons.Rounded.SpaceDashboard, vm::toggleUiMode, checked = lite)
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = TfColors.Hairline)
+                GlassMenuItem("Settings", Icons.Rounded.Settings, { close(onSettings) })
+            }
+        }
+    }
+}
+
+/** The drawing's name, with the active layer and whether the latest change is saved. */
+@Composable
+private fun TitleCapsule(
+    state: EditorUiState,
+    modifier: Modifier = Modifier,
+) {
+    val layer = state.layers.firstOrNull { it.id == state.activeLayerId }?.name
+    ChromePanel(modifier) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Text(
+                state.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = TfColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(layer, state.saveStatus.label).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = TfColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
+
+/** Recent colours in a glass palette, plus the full colour picker. */
+@Composable
+private fun ColorPalette(
+    colors: List<Int>,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onMore: () -> Unit,
+) {
+    Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        colors.take(PALETTE_SIZE).chunked(PALETTE_COLUMNS).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { c ->
+                    ColorDot(
+                        color = Color(c),
+                        size = 36.dp,
+                        selected = c == current,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable { onPick(c) }
+                                .semantics { contentDescription = "Use colour ${colorToHex(c)}" },
+                    )
+                }
+            }
+        }
+        GlassMenuItem("More colours…", Icons.Rounded.Palette, onMore)
+    }
+}
+
+/** Live layer thumbnails, top layer first; tap to switch, the button opens the full Layers panel. */
+@Composable
+private fun LayerStrip(
+    state: EditorUiState,
+    onSelect: (String) -> Unit,
+    onOpenPanel: () -> Unit,
+) {
+    ChromePanel(shape = RoundedCornerShape(24.dp)) {
+        Column(
+            Modifier.padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            state.layers.asReversed().take(STRIP_LAYERS).forEach { l ->
+                val active = l.id == state.activeLayerId
+                val thumbShape = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier
+                        .size(width = 38.dp, height = 48.dp)
+                        .clip(thumbShape)
+                        .background(TfColors.Paper)
+                        .border(
+                            if (active) 2.dp else 0.5.dp,
+                            if (active) TfColors.Accent else TfColors.Hairline,
+                            thumbShape,
+                        )
+                        .clickable { onSelect(l.id) }
+                        .semantics { contentDescription = l.name + if (active) ", selected" else "" },
+                ) {
+                    state.thumbnails[l.id]?.let {
+                        Image(
+                            it,
+                            null,
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                }
+            }
+            if (state.layers.size > STRIP_LAYERS) {
+                Text(
+                    "+${state.layers.size - STRIP_LAYERS}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TfColors.TextMuted,
+                )
+            }
+            ToolButton(Icons.Rounded.Layers, "Layers", onOpenPanel, size = 40.dp)
+        }
+    }
+}
+
+private const val STRIP_LAYERS = 5
+private const val PALETTE_SIZE = 10
+private const val PALETTE_COLUMNS = 5
 
 /** The brush puck plus, when tapped, the brush panel (or fill options while the fill tool is on). */
 @Composable
@@ -500,105 +681,6 @@ private fun Chrome(
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) { content() }
-}
-
-@Composable
-private fun SwatchStrip(
-    colors: List<Int>,
-    current: Int,
-    onPick: (Int) -> Unit,
-) {
-    ChromePanel {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            colors.forEach { c ->
-                ColorDot(
-                    color = Color(c),
-                    size = 28.dp,
-                    selected = c == current,
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable { onPick(c) }
-                            .semantics { contentDescription = "Use colour ${colorToHex(c)}" },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverflowMenu(
-    fingerDrawing: Boolean,
-    onPaste: () -> Unit,
-    onSave: () -> Unit,
-    onExport: (Boolean) -> Unit,
-    onFit: () -> Unit,
-    onToggleFinger: () -> Unit,
-    lite: Boolean,
-    onToggleLite: () -> Unit,
-    onSettings: () -> Unit,
-    onFloating: () -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        ToolButton(Icons.Rounded.MoreHoriz, "More", { open = true }, selected = open)
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = TfColors.PanelHigh,
-        ) {
-            MenuItem("Paste image", Icons.Rounded.ContentPaste) { open = false; onPaste() }
-            MenuItem("Floating reference…", Icons.Rounded.PictureInPictureAlt) { open = false; onFloating() }
-            MenuItem("Save", Icons.Rounded.Save) { open = false; onSave() }
-            MenuItem("Export PNG", Icons.Rounded.FileDownload) { open = false; onExport(false) }
-            MenuItem("Export PNG (transparent)", Icons.Rounded.FileDownload) { open = false; onExport(true) }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = TfColors.Hairline)
-            MenuItem("Fit canvas to screen", Icons.Rounded.ZoomOutMap) { open = false; onFit() }
-            DropdownMenuItem(
-                text = { Text("Finger drawing") },
-                leadingIcon = { Icon(Icons.Rounded.TouchApp, null) },
-                trailingIcon = {
-                    Switch(
-                        checked = fingerDrawing,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
-                    )
-                },
-                onClick = onToggleFinger,
-            )
-            DropdownMenuItem(
-                text = { Text("Lite interface") },
-                leadingIcon = { Icon(Icons.Rounded.SpaceDashboard, null) },
-                trailingIcon = {
-                    Switch(
-                        checked = lite,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(checkedTrackColor = TfColors.Accent),
-                    )
-                },
-                onClick = onToggleLite,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = TfColors.Hairline)
-            MenuItem("Settings", Icons.Rounded.Settings) { open = false; onSettings() }
-        }
-    }
-}
-
-@Composable
-private fun MenuItem(
-    text: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
-        leadingIcon = { Icon(icon, null) },
-        onClick = onClick,
-    )
 }
 
 private tailrec fun Context.findActivity(): Activity? =

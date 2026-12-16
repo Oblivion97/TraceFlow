@@ -12,10 +12,12 @@ import androidx.lifecycle.viewModelScope
 import com.traceflow.core.data.ImageIO
 import com.traceflow.core.data.ProjectStore
 import com.traceflow.core.data.SettingsStore
+import com.traceflow.core.domain.ExportFormat
 import com.traceflow.core.domain.FloodFill
 import com.traceflow.core.domain.ImageMime
 import com.traceflow.core.domain.MemoryBudget
 import com.traceflow.core.domain.ThumbnailPlan
+import com.traceflow.core.domain.TraceOptions
 import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.BrushKind
 import com.traceflow.core.domain.model.BrushSettings
@@ -72,7 +74,11 @@ data class EditorUiState(
     val lastBrush: BrushKind = BrushKind.PEN,
     /** Image shown in the floating reference window, if open (P2-07). */
     val floating: ImageBitmap? = null,
+    /** Shown under the drawing's name: whether the latest change is on disk. */
+    val saveStatus: SaveStatus = SaveStatus.SAVED,
 )
+
+enum class SaveStatus(val label: String) { SAVED("Saved"), EDITED("Edited"), SAVING("Saving…") }
 
 /** Fill bucket options for this session. */
 data class FillOptions(
@@ -138,6 +144,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 s.copy(
                     open = true,
                     name = ed.name,
+                    saveStatus =
+                        when {
+                            s.saveStatus == SaveStatus.SAVING -> SaveStatus.SAVING
+                            ed.isDirty -> SaveStatus.EDITED
+                            else -> SaveStatus.SAVED
+                        },
                     canvasWidth = ed.width,
                     canvasHeight = ed.height,
                     layers = ed.layers.map { it.props },
@@ -213,7 +225,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** One-tap Trace Mode: new canvas shaped like the photo, photo as reference, ink layer on top. */
-    fun traceFromUri(uri: Uri) {
+    fun traceFromUri(
+        uri: Uri,
+        options: TraceOptions = TraceOptions(),
+    ) {
         viewModelScope.launch {
             setBusy(true)
             try {
@@ -227,7 +242,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                         (image.height * s).roundToInt().coerceAtLeast(1),
                     )
                 val ed = newEditor(w, h, "Trace")
-                ed.addReferenceLayer(image)
+                ed.addReferenceLayer(image)?.let { ref ->
+                    // Set up before tracing; not an edit the user should have to undo.
+                    ref.props = ref.props.copy(opacity = options.opacity, grayscale = options.grayscale)
+                }
                 attach(ed, store.newFile("Trace"))
             } catch (t: Throwable) {
                 say("Couldn't open that image: ${t.message}")
@@ -313,6 +331,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val rev = ed.revision
+        _state.update { it.copy(saveStatus = SaveStatus.SAVING) }
         try {
             store.save(f, store.snapshot(ed))
             if (ed.revision == rev) ed.markSaved()
@@ -322,23 +341,48 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         } catch (t: Throwable) {
             Log.e(TAG, "Save failed: ${f.name}", t)
             say("Couldn't save — your last saved version is safe. ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            _state.update { it.copy(saveStatus = if (ed.isDirty) SaveStatus.EDITED else SaveStatus.SAVED) }
         }
     }
 
-    fun exportPng(transparent: Boolean) {
+    fun exportPng(transparent: Boolean) = export(ExportFormat.PNG, transparent)
+
+    /** Exports what will be exported: reference layers stay out unless "Include in export" is on. */
+    fun export(
+        format: ExportFormat,
+        transparent: Boolean,
+    ) {
         val ed = editor ?: return
         viewModelScope.launch {
             setBusy(true)
             try {
-                val bmp = ed.flatten(if (transparent) null else Color.WHITE)
-                ImageIO.exportPng(getApplication(), bmp, ed.name)
-                say("Exported to Pictures/TraceFlow")
+                val bmp = ed.flatten(if (format.transparent(transparent)) null else Color.WHITE)
+                ImageIO.export(getApplication(), bmp, ed.name, format)
+                say("Exported ${format.label} to Pictures/TraceFlow")
             } catch (t: Throwable) {
                 say("Export failed: ${t.message}")
             } finally {
                 setBusy(false)
             }
         }
+    }
+
+    /** A small picture of exactly what [export] will produce, for the export sheet. */
+    fun exportPreview(transparent: Boolean): ImageBitmap? {
+        val ed = editor ?: return null
+        val full = ed.flatten(if (transparent) null else Color.WHITE)
+        val s = EXPORT_PREVIEW_SIDE.toFloat() / maxOf(full.width, full.height)
+        if (s >= 1f) return full.asImageBitmap()
+        val small =
+            Bitmap.createScaledBitmap(
+                full,
+                (full.width * s).roundToInt().coerceAtLeast(1),
+                (full.height * s).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        full.recycle()
+        return small.asImageBitmap()
     }
 
     // ------------------------------------------------------------ layers
@@ -685,6 +729,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private const val MAX_RECENT = 10
         private const val FLOATING_MAX_SIDE = 2048
         private const val THUMB_DELAY_MS = 120L
+        private const val EXPORT_PREVIEW_SIDE = 720
         private const val TAG = "EditorViewModel"
         private const val THUMB_SIDE_PX = 128
     }
