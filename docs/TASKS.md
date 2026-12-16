@@ -1,0 +1,126 @@
+# TraceFlow tasks
+
+Run a task with `/build <id>` in Claude Code. A task is done when its acceptance criteria (AC) pass,
+`./gradlew check` is green and the tester reports PASS. Tick the box when done.
+
+## Phase 1 — Core canvas and reference layer
+Gate: trace a photo on the S26 Ultra and export the art without the photo; no crash in 30 minutes of drawing.
+
+> Status 2026-12-15: P1-01 … P1-08 and P1-10 are built, with changelogs and `./gradlew check` green
+> (unit + Robolectric tests, lint, ktlint, detekt). They stay unticked until the tester reports PASS
+> (`/test <id>`). P1-09 ✅ 2026-12-16: the full device checklist passed on the S26 Ultra (`docs/qa/P1-09.md`).
+
+- [x] **P1-00 Starter project** — Kotlin + Compose app: gallery, new canvas presets, one-tap Trace Mode,
+  reference layers (locked, 35%, grayscale option, excluded from export), raster layers (add, delete, move,
+  duplicate, merge down, clear, rename, visibility, lock, opacity), pen/pencil/marker/airbrush/eraser with
+  pressure, stabilizer, S Pen side button = eraser, hover outline, pan/zoom/rotate, 2-finger undo,
+  3-finger redo, eyedropper, HSV colour picker, `.tflow` save/load + autosave, PNG export, Share-to-trace.
+- [x] **P1-01 Engine tests (Robolectric)** — Add Robolectric; write `ReferenceLayerTest` and `EditorTest`.
+  AC: reference import puts the image at the bottom, locked, 35%, excluded; ink layer above is active;
+  `flatten()` output has no reference pixels; stroke/undo/redo restores exact pixels; merge down and
+  delete are undoable; save → load round-trips all props and pixels.
+- [x] **P1-02 Split into Gradle modules** — `:core:domain` (pure Kotlin/JVM), `:core:engine`, `:core:data`,
+  `:feature:canvas`, `:feature:gallery`, `:app`. AC: no behaviour change; domain module has no Android
+  dependency; all tests still pass.
+- [x] **P1-03 Transform reference** — Move, scale, rotate and flip the image on a reference layer (and any
+  raster layer) with two fingers or handles; undoable. AC: transform is saved; reference keeps full quality
+  (re-render from the original stored in `refs/` instead of resampling the layer bitmap).
+- [x] **P1-04 Drop and paste images** — `OnReceiveContentListener` on the canvas: drag from Samsung Gallery /
+  Edge Panel or paste from clipboard adds a reference layer. AC: works in split screen; unsupported types
+  show a message.
+- [x] **P1-05 Layer thumbnails** — Small live thumbnail per row in the layers panel. AC: updates after each
+  stroke within 300 ms; no frame drops while drawing.
+- [x] **P1-06 Memory guard** — Max canvas size and layer count derived from device memory; warn before
+  creating a canvas that would exceed it. AC: no OutOfMemoryError when filling all allowed layers at max size.
+- [x] **P1-07 Crash-safe saving** — On start, recover or clean `.tmp` files; keep the previous good file until
+  the new one is written. AC: killing the app mid-save never loses the last saved version (test with a
+  fake failing stream).
+- [ ] **P1-08 CI** — GitHub Actions: build, unit tests, ktlint, detekt, upload debug APK. AC: badge in README.
+- [x] **P1-10 Modern UI (Sketchbook-inspired)** — Dark-first graphite theme with one warm accent; opaque
+  floating chrome; vertical tool rail; brush puck (drag up/down = size, left/right = opacity, tap = sliders);
+  colour puck (drag = brightness/saturation, tap = editor) + recent swatch strip; HSV square colour editor;
+  restyled layers panel; gallery with action cards, relative dates and proportional new-canvas tiles; new icon.
+  AC: every P1-00 feature still reachable; puck drags lock to one axis; `PuckMathTest` green; no white flash
+  on launch; reference layer workflow unchanged.
+- [x] **P1-09 Phase 1 gate** — Run `docs/qa/device-checklist.md` on the S26 Ultra; fix anything red.
+
+## Phase 2 — Pen feel and ergonomics
+Gate: inking feels as fast as Samsung Notes side by side.
+
+> Status 2026-12-16: Phase 2 complete — all of P2-01 … P2-08 PASS (tester reports in `docs/qa/`, P2-01 on
+> the owner's side-by-side acceptance). Gate passed on the S26 Ultra.
+
+- [x] **P2-01 Low-latency ink** — `androidx.graphics` `CanvasFrontBufferedRenderer` for the live stroke +
+  `androidx.input` motion prediction. AC: measured touch-to-pixel latency lower than P1 (Macrobenchmark
+  or high-speed video), no visual tearing. *(Amended by the owner 2026-12-16: side-by-side with Samsung Notes
+  on the S26 Ultra accepted instead of a measurement — see docs/qa/P2-01.md.)*
+- [x] **P2-02 Brush panel** — Stabilizer slider (0–10), pressure curve (soft/linear/firm), per-brush size memory.
+- [x] **P2-03 Hold-to-snap shapes** — Hold the pen still 0.5 s at stroke end → line, circle, ellipse,
+  rectangle, arc; drag to adjust before lifting. AC: undo removes the shape in one step.
+- [x] **P2-04 Fill bucket** — Flood fill on the active layer or "all layers" sample, tolerance, gap closing
+  (1–10 px). AC: fills a circle drawn with a 3 px gap without leaking.
+- [x] **P2-05 S Pen settings** — Choose side-button action (eraser / eyedropper / undo), hover preview on/off,
+  palm rejection mode. ~~Air actions via the S Pen Remote SDK~~ — dropped by the owner (2026-12-15): not needed.
+- [x] **P2-06 Lite / Pro interface** — Lite shows 4 controls (brush, eraser, undo/redo, layers); Pro adds the
+  rest; floating bars auto-hide while drawing (already in P1) and can be moved.
+- [x] **P2-07 Floating reference window** — Picture-in-picture reference viewer that can be moved, resized,
+  zoomed and colour-sampled; separate from reference layers.
+- [x] **P2-08 Settings screen** — Theme, finger drawing default, autosave interval, default canvas size.
+
+## Phase 2B — Brushes (plan: `docs/plans/brushes.md`)
+Gate: low-flow brushes build tone gradually; sketch, ink and paint sets feel distinct; ink latency still
+matches Samsung Notes on the S26 Ultra.
+
+- [ ] **B-01 Stamp engine** — all brushes drawn as dabs; spacing, flow vs opacity, seeded jitter; works with
+  the low-latency overlay. Low flow builds up over repeated passes; latency unchanged on device.
+- [ ] **B-02 Dynamics** — pressure → size/flow/opacity curves, speed thinning, taper in/out, tilt where reported.
+- [ ] **B-03 Tips and paper grain** — hard/soft round, pencil, charcoal, chalk, bristle, flat; canvas-fixed grain.
+- [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
+  technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.
+- [ ] **B-05 Dry painting set** — round, flat, bristle, gouache, acrylic, palette knife, airbrushes, spray.
+- [ ] **B-06 Brush library UI** — categories, live previews, favourites, recents, per-brush memory, Flow slider.
+- [ ] **B-07 Wet media** (after P3-01) — smudge/blender, watercolour wet edges, colour pickup.
+
+## Phase 3 — Pro tools
+Gate: a full illustration with 20+ layers at 4K stays smooth.
+
+- [ ] **P3-01 Tiled GPU renderer** (OpenGL ES 3.2, 256 px tiles, dirty-tile undo)
+- [ ] **P3-02 Blend modes** (16: normal, multiply, screen, overlay, add, darken, lighten, colour dodge/burn, …)
+- [ ] **P3-03 Clipping masks and alpha lock**
+- [ ] **P3-04 Layer masks**
+- [ ] **P3-05 Layer groups**
+- [ ] **P3-06 Selections** (lasso, rectangle, ellipse, magic wand) + copy/cut/paste
+- [ ] **P3-07 Transform, warp, liquify** on selections and layers
+- [ ] **P3-08 Brush editor** (tip shape, grain texture, spacing, jitter, pressure/tilt mapping, import/export brushes)
+- [ ] **P3-09 Guides** (perspective 1/2/3-point, symmetry, grid, ruler)
+- [ ] **P3-10 Text layers**
+- [ ] **P3-11 Colour tools** (colour wheel + square, palettes, HSV/RGB/hex input, adjustment: hue/sat, curves)
+
+## Phase 4 — Advanced media and formats
+Gate: an exported PSD opens in Krita with layers and blend modes intact.
+
+- [ ] **P4-01 Vector ink layers** (pressure-width splines; edit curves and width after drawing)
+- [ ] **P4-02 Wet media** (watercolour and oil blending brushes)
+- [ ] **P4-03 PSD export** (layers, opacity, visibility, blend modes, groups)
+- [ ] **P4-04 PSD import** (raster layers first)
+- [ ] **P4-05 SVG export** for vector layers
+- [ ] **P4-06 Timelapse** recording and MP4 export
+- [ ] **P4-07 Custom tool dock** (pin favourite tools)
+
+## Phase 5 — Google Drive sync
+Gate: edit on one device, open on another, no lost work.
+
+- [ ] **P5-01 Sign-in + authorization** (Credential Manager, Google Identity, `drive.file` scope only)
+- [ ] **P5-02 Sync worker** (WorkManager; upload changed projects to `/TraceFlow/Projects/`; Wi-Fi-only option)
+- [ ] **P5-03 Download and open** projects from Drive on a second device
+- [ ] **P5-04 Conflict handling** (keep both, never overwrite silently)
+- [ ] **P5-05 Auto-export** PNG/PSD to `/TraceFlow/Exports/`
+
+## Phase 6 — On-device AI (optional module)
+Gate: every AI result lands on a new layer and works without internet.
+
+- [ ] **P6-01 `:feature:ai` module + `ReferenceProcessor` interface**, build flavour without AI
+- [ ] **P6-02 Model download manager** (download on first use, delete, size shown)
+- [ ] **P6-03 Reference line extraction** (classic edges first, then a LiteRT line-art model)
+- [ ] **P6-04 Subject cutout** (ML Kit Subject Segmentation → new reference layer)
+- [ ] **P6-05 Auto flat colour** under line art

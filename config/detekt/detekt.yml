@@ -1,0 +1,58 @@
+# Overrides on top of detekt's default rules. Tuned for a Compose + Canvas drawing app:
+# UI code legitimately has many parameters and literal dp/colour values.
+build:
+  maxIssues: 0
+
+complexity:
+  LongParameterList:
+    functionThreshold: 8
+    constructorThreshold: 8
+    ignoreDefaultParameters: true
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    threshold: 80
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    threshold: 20
+    ignoreSimpleWhenEntries: true
+  TooManyFunctions:
+    # EditorViewModel is the single facade the editor UI talks to; one small function per user intent.
+    thresholdInClasses: 80
+    thresholdInFiles: 40
+    thresholdInObjects: 20
+  NestedBlockDepth:
+    threshold: 5
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable', 'Test']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+  MatchingDeclarationName:
+    active: false
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 120
+    excludeCommentStatements: true
+  ReturnCount:
+    max: 4
+    excludeGuardClauses: true
+  ForbiddenComment:
+    active: false
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']
+  WildcardImport:
+    active: true
+  LoopWithTooManyJumpStatements:
+    # Compose pointer loops (`awaitPointerEvent` until the finger lifts) naturally have two exits.
+    active: false
+
+exceptions:
+  TooGenericExceptionCaught:
+    # Saving, decoding and exporting must surface any failure as a message instead of crashing.
+    active: false
+  SwallowedException:
+    ignoredExceptionTypes: ['IOException', 'Exception']

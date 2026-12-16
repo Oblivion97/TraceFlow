@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tf_background">#141517</color>
+    <color name="tf_accent">#FF7A4D</color>
+    <color name="ic_launcher_background">#1C1D21</color>
+</resources>

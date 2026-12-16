@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only; all in-app styling is Compose Material 3 (see ui/theme).
+         Dark window background so there is no white flash before Compose draws. -->
+    <style name="Theme.TraceFlow" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tf_background</item>
+        <item name="android:colorAccent">@color/tf_accent</item>
+    </style>
+</resources>

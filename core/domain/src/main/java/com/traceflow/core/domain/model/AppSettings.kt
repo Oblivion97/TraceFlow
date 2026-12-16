@@ -1,0 +1,85 @@
+package com.traceflow.core.domain.model
+
+/** App-wide preferences. Pure data so every rule that reads them can be tested on the JVM. */
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.DARK,
+    /** Whether a new editor session starts with finger drawing on (S Pen only by default). */
+    val fingerDrawing: Boolean = false,
+    /** Seconds after the last edit before the drawing is saved automatically. */
+    val autosaveSeconds: Int = 3,
+    val defaultCanvasWidth: Int = 2048,
+    val defaultCanvasHeight: Int = 2048,
+    val stabilizer: Int = 3,
+    val pressureCurve: PressureCurveKind = PressureCurveKind.LINEAR,
+    /** Last size used per brush, so switching brushes brings each back as you left it. */
+    val brushSizes: Map<BrushKind, Float> = DEFAULT_BRUSH_SIZES,
+    val sideButton: SideButtonAction = SideButtonAction.ERASER,
+    val hoverPreview: Boolean = true,
+    val palmRejection: PalmRejection = PalmRejection.NORMAL,
+    val uiMode: UiMode = UiMode.PRO,
+    val railSide: DockSide = DockSide.LEFT,
+    /** Vertical centre of the tool rail as a fraction of the screen height (0 = top, 1 = bottom). */
+    val railOffset: Float = 0.5f,
+    val holdToSnap: Boolean = true,
+    val lowLatencyInk: Boolean = true,
+    /** Soft pen-on-paper sound while drawing. */
+    val drawingSound: Boolean = true,
+) {
+    fun sizeFor(kind: BrushKind): Float = brushSizes[kind] ?: DEFAULT_BRUSH_SIZES.getValue(kind)
+
+    fun withBrushSize(
+        kind: BrushKind,
+        size: Float,
+    ): AppSettings = copy(brushSizes = brushSizes + (kind to size.coerceIn(1f, 400f)))
+
+    /** Clamps values that may come from an older or hand-edited settings file. */
+    fun sanitized(): AppSettings =
+        copy(
+            autosaveSeconds = AUTOSAVE_OPTIONS.minBy { kotlin.math.abs(it - autosaveSeconds) },
+            defaultCanvasWidth = defaultCanvasWidth.coerceIn(MIN_CANVAS_SIDE, MAX_CANVAS_SIDE),
+            defaultCanvasHeight = defaultCanvasHeight.coerceIn(MIN_CANVAS_SIDE, MAX_CANVAS_SIDE),
+            stabilizer = stabilizer.coerceIn(0, 10),
+            brushSizes =
+                BrushKind.entries.associateWith {
+                    (brushSizes[it] ?: DEFAULT_BRUSH_SIZES.getValue(it)).coerceIn(1f, 400f)
+                },
+            railOffset = railOffset.coerceIn(0f, 1f),
+        )
+
+    companion object {
+        val AUTOSAVE_OPTIONS = listOf(3, 10, 30, 60)
+        const val MIN_CANVAS_SIDE = 64
+        const val MAX_CANVAS_SIDE = 8192
+
+        val DEFAULT_BRUSH_SIZES: Map<BrushKind, Float> =
+            mapOf(
+                BrushKind.PEN to 12f,
+                BrushKind.PENCIL to 8f,
+                BrushKind.MARKER to 24f,
+                BrushKind.AIRBRUSH to 60f,
+                BrushKind.ERASER to 40f,
+            )
+    }
+}
+
+enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("Follow system") }
+
+/** How pen pressure maps to stroke width. [gamma] > 1 needs more pressure for a thick line. */
+enum class PressureCurveKind(val label: String, val gamma: Float) {
+    SOFT("Soft", 0.6f),
+    LINEAR("Linear", 1f),
+    FIRM("Firm", 1.7f),
+}
+
+enum class SideButtonAction(val label: String) { ERASER("Eraser"), EYEDROPPER("Eyedropper"), UNDO("Undo") }
+
+enum class PalmRejection(val label: String, val description: String) {
+    STRICT("Strict", "Ignore fingers while the S Pen is near the screen"),
+    NORMAL("Normal", "Ignore fingers while the S Pen is drawing"),
+    OFF("Off", "A finger touch interrupts the stroke"),
+}
+
+/** Lite shows only brush, eraser, undo/redo and layers; Pro shows every tool. */
+enum class UiMode(val label: String) { LITE("Lite"), PRO("Pro") }
+
+enum class DockSide { LEFT, RIGHT }

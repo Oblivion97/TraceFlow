@@ -1,0 +1,18 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+# Build output of every module (app, core/*, feature/*).
+build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+.claude/settings.local.json
+
+# Kotlin compiler caches
+.kotlin/
