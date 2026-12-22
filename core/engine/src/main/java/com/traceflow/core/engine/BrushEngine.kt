@@ -15,6 +15,7 @@ import android.graphics.RectF
 import com.traceflow.core.domain.DynamicsMath
 import com.traceflow.core.domain.FlowMath
 import com.traceflow.core.domain.JitterMath
+import com.traceflow.core.domain.TipReach
 import com.traceflow.core.domain.model.BrushDynamics
 import com.traceflow.core.domain.model.BrushJitter
 import com.traceflow.core.domain.model.BrushKind
@@ -109,6 +110,15 @@ class LiveStroke(val layer: Layer, val brush: BrushSettings, val eraser: Boolean
      * (at the start or later in the stroke) and kept for the rest of it, so the tip never flips back and forth.
      */
     internal var penAngle = false
+
+    /**
+     * A fixed nib angle in radians (B-04, calligraphy and chisel tips): a turned tip without a pen lean holds it
+     * instead of following the path. Null = follow the path.
+     */
+    internal val nibAngle: Float? = dynamics.nibAngle?.takeIf { turned }?.let { it / RAD_TO_DEG }
+
+    /** A turned tip that faces the direction of travel: no pen lean (yet) and no fixed nib. */
+    internal val followsPath: Boolean get() = turned && !penAngle && nibAngle == null
 
     /**
      * A turned tip's first stamp, held back until the direction of travel is known (QA B-03 bug 1): placed by
@@ -224,7 +234,7 @@ class BrushEngine {
         stroke.penAngle = stroke.turned && p.tilt > PEN_ANGLE_TILT
         stroke.heading = 0f
         stroke.firstPending = false
-        if (stroke.stamped && stroke.turned && !stroke.penAngle) {
+        if (stroke.stamped && stroke.followsPath) {
             // Which way to turn the first stamp isn't known yet; the first movement places it at this point
             // (a carry of 0 puts a stamp at the segment's start), already facing the path.
             stroke.firstPending = true
@@ -424,17 +434,21 @@ class BrushEngine {
     ): Float {
         val base = untapered(stroke, pressure, tilt)
         val d = tapered(stroke, base, pos)
-        val a = FlowMath.stampAlpha(stampTarget(stroke, pressure), d, FlowMath.step(d, stroke.spacing))
         // Turned tips (flat, bristle) get their direction from the pen or the path, not tilt flattening.
         val turned = stroke.turned
         val aspect =
             if (stroke.shaped || turned) 1f else DynamicsMath.tiltAspect(tilt, stroke.dynamics.tiltFlatten)
+        val facing = if (stroke.penAngle) azimuth else stroke.nibAngle ?: stroke.heading
         val angle =
             when {
-                turned -> (if (stroke.penAngle) azimuth else stroke.heading) * RAD_TO_DEG
+                turned -> facing * RAD_TO_DEG
                 aspect < 1f -> azimuth * RAD_TO_DEG
                 else -> 0f
             }
+        // Stamps overlap over the tip's reach along the path, not its diameter (a flat nib across its edge reaches
+        // only its thin side); 1 for every tip that isn't turned, so those are exactly as before (QA B-04 bug 1).
+        val reach = if (turned) TipReach.along(stroke.tip, facing - stroke.heading) else 1f
+        val a = FlowMath.stampAlpha(stampTarget(stroke, pressure), d * reach, FlowMath.step(d, stroke.spacing))
         val alpha = (a * 255f).roundToInt().coerceIn(1, 255)
         // Seeded jitter: a pure function of the stroke's seed and this stamp's index.
         val j = stroke.jitter
@@ -749,6 +763,11 @@ class LivePreview private constructor(
     private val style: Style,
     val canvasWidth: Int,
     val canvasHeight: Int,
+    /**
+     * Stamps already sent to the overlay (B-04, O1). When set, [dabs] holds only the stamps bridging to the nib, and
+     * the stroke's own stamps are drawn from the cache, so a frame costs the new stamps rather than the whole stroke.
+     */
+    private val cache: StampCache? = null,
 ) {
     /** How the stroke looks, apart from its geometry. */
     internal class Style(
@@ -781,6 +800,9 @@ class LivePreview private constructor(
     private val grainBounds = RectF()
     private val dab = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = this@LivePreview.color }
     private val oval = RectF()
+
+    /** Stamps this frame carries itself: the whole stroke, or with a [cache] only the bridge to the nib (tests). */
+    val ownStamps: Int get() = dabs.size / DAB_FIELDS
 
     // Stroke bounds in canvas coordinates, padded by the widest segment or dab.
     private var boundsLeft = Float.MAX_VALUE
@@ -822,6 +844,10 @@ class LivePreview private constructor(
 
     fun draw(canvas: Canvas) {
         val grain = style.grain
+        if (cache != null) {
+            drawCached(canvas, cache, grain)
+            return
+        }
         if (grain == null) {
             drawStroke(canvas)
             return
@@ -833,6 +859,44 @@ class LivePreview private constructor(
         CUTTERS.get()?.cut(canvas, grainBounds, grain)
         canvas.restoreToCount(sc)
     }
+
+    /**
+     * The stroke from its [StampCache] (O1): new stamps go into the cache, then the cached coverage, tinted, plus
+     * the bridge to the nib, all inside one layer that takes the grain and the stroke's opacity, as on commit.
+     */
+    private fun drawCached(
+        canvas: Canvas,
+        cache: StampCache,
+        grain: PaperGrain?,
+    ) {
+        val bounds = grainBounds
+        val cached = cache.prepare(bounds)
+        if (dabs.isNotEmpty()) {
+            if (cached) {
+                bounds.union(boundsLeft, boundsTop, boundsRight, boundsBottom)
+            } else {
+                bounds.set(boundsLeft, boundsTop, boundsRight, boundsBottom)
+            }
+        } else if (!cached) {
+            return
+        }
+        val sc =
+            if (grain == null && alpha >= OPAQUE) {
+                canvas.save()
+            } else {
+                canvas.saveLayerAlpha(bounds, alpha)
+            }
+        if (cached) cache.drawTiles(canvas, tint)
+        drawDabs(canvas)
+        if (grain != null) CUTTERS.get()?.cut(canvas, bounds, grain)
+        canvas.restoreToCount(sc)
+    }
+
+    /** Colours the cache's alpha tiles. */
+    private val tint =
+        Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(this@LivePreview.color, PorterDuff.Mode.SRC_IN)
+        }
 
     private fun drawStroke(canvas: Canvas) {
         if (coverageLayer != null) {
@@ -922,7 +986,7 @@ class LivePreview private constructor(
             val aspect = last?.aspect ?: 1f
             val lastAngle = last?.angle ?: 0f
             // A turned tip following the path faces each bridge segment (also before its first real stamp).
-            val facePath = s.turned && !s.penAngle
+            val facePath = s.followsPath
             val spin = last?.spin ?: 0f
             val out = ArrayList<Float>()
             // A held-back first stamp (turned tip, pen not moved far yet) is shown at the start of the bridge.
@@ -962,12 +1026,15 @@ class LivePreview private constructor(
             h: Int,
             fromSeg: Int = 0,
             fromDab: Int = 0,
+            cache: StampCache? = null,
         ): LivePreview {
             // Stamped strokes (airbrush, flow < 1) get no predicted tail: a faint tail would add ink.
             val stamped = s.brush.kind == BrushKind.AIRBRUSH || s.stamped
             val drawTail = !stamped && s.last != null && tail.isNotEmpty()
             val firstSeg = fromSeg.coerceIn(0, s.segs.size)
-            val firstDab = fromDab.coerceIn(0, s.dabs.size)
+            // With a cache the stroke's stamps travel through it; this frame carries only the bridge to the nib.
+            cache?.feed()
+            val firstDab = if (cache != null) s.dabs.size else fromDab.coerceIn(0, s.dabs.size)
             val n = (s.segs.size - firstSeg) + if (drawTail) tail.size else 0
             val segs = FloatArray(n * SEG_FIELDS)
             var k = 0
@@ -1014,7 +1081,7 @@ class LivePreview private constructor(
             }
             tailStamps.copyInto(dabs, d)
             val style = Style(s.brush.color or 0xFF000000.toInt(), alpha, s.graded, s.tipImage, s.grain)
-            return LivePreview(segs, dabs, style, w, h)
+            return LivePreview(segs, dabs, style, w, h, cache)
         }
     }
 }

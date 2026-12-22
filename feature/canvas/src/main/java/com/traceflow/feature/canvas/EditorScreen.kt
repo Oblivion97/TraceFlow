@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.traceflow.core.domain.model.BrushKind
 import com.traceflow.core.domain.model.DockSide
 import com.traceflow.core.domain.model.Tool
 import com.traceflow.core.domain.model.UiMode
@@ -572,6 +573,9 @@ private fun BrushControls(
                 onFlow = vm::setBrushFlow,
                 onStabilizer = vm::setStabilizer,
                 onCurve = vm::setPressureCurve,
+                brushes = BrushListState(state.preset, state.brushPreviews),
+                onPickBrush = { vm.selectPreset(it) },
+                onOpenBrushes = vm::loadBrushPreviews,
             )
         }
     }
@@ -605,12 +609,13 @@ private fun EditorSidePanels(
         onStripMoved = { vm.moveStrip(it.side, it.offset) },
         railContent = { grip ->
             ToolRail(
-                kind = state.brush.kind,
+                kind = state.railKind,
                 lastDrawingKind = state.lastBrush,
                 tool = state.tool,
                 lite = lite,
                 gripModifier = grip,
-                onKind = { vm.setBrushKind(it) },
+                // Lite's single brush button goes back to the last drawing brush, whichever it was.
+                onKind = { if (lite && it != BrushKind.ERASER) vm.selectLastBrush() else vm.setBrushKind(it) },
                 onEyedropper = { vm.setTool(if (state.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER) },
                 onFill = { vm.setTool(if (state.tool == Tool.FILL) Tool.DRAW else Tool.FILL) },
             )

@@ -69,7 +69,8 @@ fun BrushKind.icon(): ImageVector =
  */
 @Composable
 fun ToolRail(
-    kind: BrushKind,
+    /** The brush button shown as selected; null when the brush in use was picked from the brush list. */
+    kind: BrushKind?,
     lastDrawingKind: BrushKind,
     tool: Tool,
     lite: Boolean,

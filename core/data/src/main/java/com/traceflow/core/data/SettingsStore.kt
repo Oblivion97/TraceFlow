@@ -3,6 +3,7 @@ package com.traceflow.core.data
 import android.content.Context
 import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.BrushKind
+import com.traceflow.core.domain.model.BrushMemory
 import com.traceflow.core.domain.model.DockSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +76,16 @@ object SettingsCodec {
         val holdToSnap: Boolean? = null,
         val lowLatencyInk: Boolean? = null,
         val drawingSound: Boolean? = null,
+        val brushPreset: String? = null,
+        val lastDrawingPreset: String? = null,
+        val presetMemory: Map<String, MemoryEntry>? = null,
+    )
+
+    @Serializable
+    private data class MemoryEntry(
+        val size: Float? = null,
+        val opacity: Float? = null,
+        val flow: Float? = null,
     )
 
     fun encode(s: AppSettings): String =
@@ -102,6 +113,9 @@ object SettingsCodec {
                 holdToSnap = s.holdToSnap,
                 lowLatencyInk = s.lowLatencyInk,
                 drawingSound = s.drawingSound,
+                brushPreset = s.brushPreset,
+                lastDrawingPreset = s.lastDrawingPreset,
+                presetMemory = s.presetMemory.mapValues { (_, m) -> MemoryEntry(m.size, m.opacity, m.flow) },
             ),
         )
 
@@ -116,15 +130,8 @@ object SettingsCodec {
             defaultCanvasHeight = e.defaultCanvasHeight ?: d.defaultCanvasHeight,
             stabilizer = e.stabilizer ?: d.stabilizer,
             pressureCurve = enumOr(e.pressureCurve, d.pressureCurve),
-            brushSizes =
-                d.brushSizes +
-                    (e.brushSizes ?: emptyMap()).mapNotNull { (k, v) ->
-                        BrushKind.entries.firstOrNull { it.name == k }?.let { it to v }
-                    },
-            brushFlows =
-                (e.brushFlows ?: emptyMap()).mapNotNull { (k, v) ->
-                    BrushKind.entries.firstOrNull { it.name == k }?.let { it to v }
-                }.toMap(),
+            brushSizes = d.brushSizes + byKind(e.brushSizes),
+            brushFlows = byKind(e.brushFlows),
             sideButton = enumOr(e.sideButton, d.sideButton),
             hoverPreview = e.hoverPreview ?: d.hoverPreview,
             quickTools = e.quickTools ?: d.quickTools,
@@ -137,8 +144,25 @@ object SettingsCodec {
             holdToSnap = e.holdToSnap ?: d.holdToSnap,
             lowLatencyInk = e.lowLatencyInk ?: d.lowLatencyInk,
             drawingSound = e.drawingSound ?: d.drawingSound,
+            brushPreset = e.brushPreset ?: d.brushPreset,
+            lastDrawingPreset = e.lastDrawingPreset ?: d.lastDrawingPreset,
+            presetMemory = memories(e.presetMemory),
         ).sanitized()
     }
+
+    /** A per-brush-kind map; kinds this version doesn't know are dropped. */
+    private fun byKind(saved: Map<String, Float>?): Map<BrushKind, Float> =
+        (saved ?: emptyMap()).mapNotNull { (k, v) -> BrushKind.entries.firstOrNull { it.name == k }?.let { it to v } }
+            .toMap()
+
+    /** Each brush's memory; an entry missing a value is dropped (that brush then starts from its defaults). */
+    private fun memories(saved: Map<String, MemoryEntry>?): Map<String, BrushMemory> =
+        (saved ?: emptyMap()).mapNotNull { (id, m) ->
+            val size = m.size ?: return@mapNotNull null
+            val opacity = m.opacity ?: return@mapNotNull null
+            val flow = m.flow ?: return@mapNotNull null
+            id to BrushMemory(size, opacity, flow)
+        }.toMap()
 
     /** A saved edge, or null when none was saved (the strip then follows the rail). */
     private fun dockSideOrNull(name: String?): DockSide? = DockSide.entries.firstOrNull { it.name == name }

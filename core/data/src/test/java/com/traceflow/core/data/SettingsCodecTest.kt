@@ -2,6 +2,7 @@ package com.traceflow.core.data
 
 import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.BrushKind
+import com.traceflow.core.domain.model.BrushMemory
 import com.traceflow.core.domain.model.DockSide
 import com.traceflow.core.domain.model.PalmRejection
 import com.traceflow.core.domain.model.PressureCurveKind
@@ -37,8 +38,37 @@ class SettingsCodecTest {
                 holdToSnap = false,
                 lowLatencyInk = false,
                 drawingSound = false,
+                brushPreset = "eraser-soft",
+                lastDrawingPreset = "pencil-2b",
+                presetMemory =
+                    mapOf(
+                        "pencil-2b" to BrushMemory(14f, 0.7f, 0.5f),
+                        "classic-pen" to BrushMemory(33f, 0.4f, 1f),
+                    ),
             )
         assertEquals(s, SettingsCodec.decode(SettingsCodec.encode(s)))
+    }
+
+    @Test
+    fun `B-04 settings written before brush presets load with the Classic pen and keep the old brush sizes`() {
+        val s = SettingsCodec.decode("""{"brushSizes":{"PEN":33.0},"brushFlows":{"PENCIL":0.3}}""")
+        assertEquals("classic-pen", s.brushPreset)
+        assertEquals(emptyMap<String, BrushMemory>(), s.presetMemory)
+        assertEquals(33f, s.sizeFor(BrushKind.PEN), 0f)
+        assertEquals(0.3f, s.flowFor(BrushKind.PENCIL), 1e-6f)
+    }
+
+    @Test
+    fun `B-04 brush memory with missing or wild values is dropped or clamped, unknown brushes kept`() {
+        val s =
+            SettingsCodec.decode(
+                """{"brushPreset":"chalk","presetMemory":{"chalk":{"size":9000,"opacity":-1,"flow":0.5},""" +
+                    """"pencil-2b":{"size":10},"future":{"size":1,"opacity":1,"flow":1}}}""",
+            )
+        assertEquals("chalk", s.brushPreset)
+        assertEquals(BrushMemory(160f, 0.01f, 0.5f), s.presetMemory["chalk"])
+        assertEquals(null, s.presetMemory["pencil-2b"])
+        assertEquals(BrushMemory(1f, 1f, 1f), s.presetMemory["future"])
     }
 
     @Test

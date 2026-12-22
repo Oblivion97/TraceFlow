@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.traceflow.core.data.ImageIO
 import com.traceflow.core.data.ProjectStore
 import com.traceflow.core.data.SettingsStore
+import com.traceflow.core.domain.BrushPresets
 import com.traceflow.core.domain.ExportFormat
 import com.traceflow.core.domain.FloodFill
 import com.traceflow.core.domain.ImageMime
@@ -20,12 +21,15 @@ import com.traceflow.core.domain.ThumbnailPlan
 import com.traceflow.core.domain.TraceOptions
 import com.traceflow.core.domain.model.AppSettings
 import com.traceflow.core.domain.model.BrushKind
+import com.traceflow.core.domain.model.BrushMemory
+import com.traceflow.core.domain.model.BrushPreset
 import com.traceflow.core.domain.model.BrushSettings
 import com.traceflow.core.domain.model.DockSide
 import com.traceflow.core.domain.model.LayerProps
 import com.traceflow.core.domain.model.PressureCurveKind
 import com.traceflow.core.domain.model.Tool
 import com.traceflow.core.domain.model.UiMode
+import com.traceflow.core.engine.BrushPreviews
 import com.traceflow.core.engine.Editor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -70,13 +74,36 @@ data class EditorUiState(
     /** App settings the editor UI and canvas read (interface mode, S Pen options, …). */
     val settings: AppSettings = AppSettings(),
     val fill: FillOptions = FillOptions(),
-    /** The last non-eraser brush, which Lite's single "brush" button returns to. */
+    /** The last non-eraser brush's kind (the icon on Lite's single "brush" button). */
     val lastBrush: BrushKind = BrushKind.PEN,
+    /** The brush in use (B-04), by [BrushPreset.id]. */
+    val preset: String = BrushPresets.DEFAULT_ID,
+    /** The last non-eraser brush, which Lite's "brush" button returns to. */
+    val lastPreset: String = BrushPresets.DEFAULT_ID,
+    /** Preview strips for the brush list, by brush id; made the first time the list opens. */
+    val brushPreviews: Map<String, ImageBitmap> = emptyMap(),
     /** Image shown in the floating reference window, if open (P2-07). */
     val floating: ImageBitmap? = null,
     /** Shown under the drawing's name: whether the latest change is on disk. */
     val saveStatus: SaveStatus = SaveStatus.SAVED,
 )
+
+/** The brush in use. */
+val EditorUiState.currentPreset: BrushPreset get() = BrushPresets.orDefault(preset)
+
+/**
+ * The tool rail button that shows as selected: a Classic brush's own button, the eraser for any eraser, and none
+ * for the other brushes (they are picked from the brush list).
+ */
+val EditorUiState.railKind: BrushKind?
+    get() {
+        val p = currentPreset
+        return when {
+            p.isEraser -> BrushKind.ERASER
+            p.classic -> p.kind
+            else -> null
+        }
+    }
 
 enum class SaveStatus(val label: String) { NEW("Not saved yet"), SAVED("Saved"), EDITED("Edited"), SAVING("Saving…") }
 
@@ -110,7 +137,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages
 
-    private var previousKind = BrushKind.PEN
+    /** The brush to come back to after erasing. */
+    private var previousPreset = BrushPresets.DEFAULT_ID
+
+    /** The eraser the rail's eraser button picks: the last one used. */
+    private var lastEraser = BrushPresets.HARD_ERASER_ID
     private var propsBeforeDrag: LayerProps? = null
 
     init {
@@ -287,6 +318,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         file = f
         thumbVersions.clear()
         val s = settings
+        // The brush in use last time comes back, at the size, opacity and flow it was left with.
+        val p = BrushPresets.orDefault(s.brushPreset)
+        if (p.isEraser) lastEraser = p.id
+        // Erasing returns to the drawing brush used before the restart (QA B-04 O6).
+        val drawing =
+            when {
+                !p.isEraser -> p
+                else -> lastDrawing(s.lastDrawingPreset)
+            }
+        previousPreset = drawing.id
         _state.update {
             it.copy(
                 tool = Tool.DRAW,
@@ -294,7 +335,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 isDrawing = false,
                 thumbnails = emptyMap(),
                 fingerDrawing = s.fingerDrawing,
-                brush = it.brush.copy(size = s.sizeFor(it.brush.kind), flow = s.flowFor(it.brush.kind)),
+                preset = p.id,
+                // A brush with its own colour (the blue sketch pencil) comes back in it (QA B-04 O7).
+                brush = p.brush(s.memoryFor(p), p.color ?: it.brush.color, s.stabilizer, s.pressureCurve),
+                lastBrush = drawing.kind,
+                lastPreset = drawing.id,
             )
         }
         sync()
@@ -311,7 +356,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun closeInternal() {
         autosaver.cancelPending()
-        rememberBrushSize()
+        rememberBrush()
         if (editor != null) save(quiet = true)
         editor = null
         file = null
@@ -322,6 +367,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ save / export
 
     fun saveNow() {
+        // Also on the way to the background (onStop): the brush in use and its settings survive the process.
+        rememberBrush()
         viewModelScope.launch { save(quiet = false) }
     }
 
@@ -663,37 +710,106 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ brush & tools
 
-    fun setBrushKind(kind: BrushKind) {
-        rememberBrushSize()
+    /** The tool rail's brush buttons: the Classic brush of that kind, or the last eraser used. */
+    fun setBrushKind(kind: BrushKind) =
+        selectPreset(if (kind == BrushKind.ERASER) lastEraser else BrushPresets.classic(kind).id)
+
+    /** The saved last drawing brush, or the Classic pen if it is unknown or an eraser. */
+    private fun lastDrawing(id: String) =
+        BrushPresets.byId(id)?.takeUnless { it.isEraser } ?: BrushPresets.orDefault(null)
+
+    /** Lite's "brush" button: back to the last drawing brush. */
+    fun selectLastBrush() = selectPreset(_state.value.lastPreset, applyColor = false)
+
+    /**
+     * Picks a brush from the list (B-04). The brush being left keeps its size, opacity and flow for next time, and
+     * the new one comes back as it was last used. Picked from the list ([applyColor]), a brush with its own colour
+     * (the blue sketch pencil) switches to it, and the colour joins the recent colours so the previous one is a tap
+     * away; coming back to it (after erasing, Lite's brush button) keeps the colour in use.
+     */
+    fun selectPreset(
+        id: String,
+        applyColor: Boolean = true,
+    ) {
+        val next = BrushPresets.byId(id) ?: return
+        rememberBrush()
+        val memory = settings.memoryFor(next)
+        val current = _state.value.currentPreset
+        if (!current.isEraser) previousPreset = current.id
+        if (next.isEraser) lastEraser = next.id
         _state.update {
-            if (it.brush.kind != BrushKind.ERASER) previousKind = it.brush.kind
-            // Each brush comes back at the size it was last used with.
+            val own = next.color?.takeIf { applyColor }
+            val color = own ?: it.brush.color
+            val recent =
+                if (own != null) {
+                    (listOf(color) + it.recentColors.filter { c -> c != color }).take(MAX_RECENT)
+                } else {
+                    it.recentColors
+                }
             it.copy(
-                brush = it.brush.copy(kind = kind, size = settings.sizeFor(kind), flow = settings.flowFor(kind)),
+                preset = next.id,
+                brush = next.brush(memory, color, it.brush.stabilizer, it.brush.pressureCurve),
                 tool = Tool.DRAW,
-                lastBrush = if (kind == BrushKind.ERASER) it.lastBrush else kind,
+                lastBrush = if (next.isEraser) it.lastBrush else next.kind,
+                lastPreset = if (next.isEraser) it.lastPreset else next.id,
+                recentColors = recent,
             )
+        }
+        settingsStore.update {
+            if (next.isEraser) {
+                it.copy(
+                    brushPreset = next.id,
+                )
+            } else {
+                it.copy(brushPreset = next.id, lastDrawingPreset = next.id)
+            }
         }
     }
 
-    /** Stores the current brush's size so it is restored next time that brush is picked. */
-    private fun rememberBrushSize() {
-        val b = _state.value.brush
-        settingsStore.update { it.withBrushSize(b.kind, b.size).withBrushFlow(b.kind, b.flow) }
+    /** Stores the current brush's size, opacity and flow so it comes back that way next time. */
+    private fun rememberBrush() {
+        val s = _state.value
+        val b = s.brush
+        settingsStore.update { it.withBrushMemory(s.currentPreset, BrushMemory(b.size, b.opacity, b.flow)) }
     }
 
-    fun toggleEraser() {
-        val k = _state.value.brush.kind
-        setBrushKind(if (k == BrushKind.ERASER) previousKind else BrushKind.ERASER)
-    }
+    fun toggleEraser() =
+        selectPreset(if (_state.value.currentPreset.isEraser) previousPreset else lastEraser, applyColor = false)
 
-    fun setBrushSize(size: Float) = _state.update { it.copy(brush = it.brush.copy(size = size.coerceIn(1f, 400f))) }
+    fun setBrushSize(size: Float) =
+        _state.update {
+            val p = it.currentPreset
+            it.copy(brush = it.brush.copy(size = size.coerceIn(p.minSize, p.maxSize)))
+        }
 
     /** Ink per pass (B-01); remembered per brush like size. */
     fun setBrushFlow(f: Float) =
         _state.update { it.copy(brush = it.brush.copy(flow = f.coerceIn(AppSettings.MIN_FLOW, 1f))) }
 
     fun setBrushOpacity(o: Float) = _state.update { it.copy(brush = it.brush.copy(opacity = o.coerceIn(0.01f, 1f))) }
+
+    /** Makes the brush list's preview strips, once, off the main thread (each draws in its own tiny document). */
+    fun loadBrushPreviews() {
+        if (_state.value.brushPreviews.isNotEmpty() || previewsJob?.isActive == true) return
+        previewsJob =
+            viewModelScope.launch {
+                try {
+                    val made =
+                        withContext(Dispatchers.Default) {
+                            BrushPresets.all.associate { it.id to BrushPreviews.render(it).asImageBitmap() }
+                        }
+                    _state.update { it.copy(brushPreviews = made) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    // The list still works without pictures; say so once.
+                    Log.w(TAG, "Brush previews failed", t)
+                    say("Couldn't draw the brush previews")
+                }
+            }
+    }
+
+    private var previewsJob: Job? = null
 
     fun setStabilizer(level: Int) = settingsStore.update { it.copy(stabilizer = level) }
 
@@ -711,19 +827,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         color: Int,
         remember: Boolean = true,
     ) {
-        // Leaving the eraser: keep its size for next time, and bring the brush back at its own size.
-        val leavingEraser = _state.value.brush.kind == BrushKind.ERASER
-        if (leavingEraser) rememberBrushSize()
+        // Leaving the eraser: it keeps its settings for next time, and the brush comes back as it was left.
+        if (_state.value.currentPreset.isEraser) {
+            val tool = _state.value.tool
+            selectPreset(previousPreset, applyColor = false)
+            // Picking the brush selects the draw tool; a colour pick keeps the fill bucket.
+            if (tool == Tool.FILL) _state.update { it.copy(tool = tool) }
+        }
         _state.update { s ->
             val c = color or 0xFF000000.toInt()
             val recent =
                 if (remember) (listOf(c) + s.recentColors.filter { it != c }).take(MAX_RECENT) else s.recentColors
-            val kind = if (leavingEraser) previousKind else s.brush.kind
-            val size = if (leavingEraser) settings.sizeFor(kind) else s.brush.size
-            val flow = if (leavingEraser) settings.flowFor(kind) else s.brush.flow
             val tool = if (s.tool == Tool.EYEDROPPER) Tool.DRAW else s.tool
             s.copy(
-                brush = s.brush.copy(color = c, kind = kind, size = size, flow = flow),
+                brush = s.brush.copy(color = c),
                 recentColors = recent,
                 tool = tool,
             )

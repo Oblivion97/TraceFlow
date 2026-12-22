@@ -83,7 +83,7 @@ private fun QuickToolsContent(
         LensHost { lens ->
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 BrushKind.entries.forEach { k ->
-                    val on = drawing && state.brush.kind == k
+                    val on = drawing && state.railKind == k
                     ToolButton(
                         k.icon(),
                         k.label,

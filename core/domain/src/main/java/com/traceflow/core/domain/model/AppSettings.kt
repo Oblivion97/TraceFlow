@@ -1,5 +1,7 @@
 package com.traceflow.core.domain.model
 
+import com.traceflow.core.domain.BrushPresets
+
 /** App-wide preferences. Pure data so every rule that reads them can be tested on the JVM. */
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
@@ -32,6 +34,15 @@ data class AppSettings(
     val lowLatencyInk: Boolean = true,
     /** Soft pen-on-paper sound while drawing. */
     val drawingSound: Boolean = true,
+    /** The brush in use (B-04), by [BrushPreset.id]; it comes back after a restart. */
+    val brushPreset: String = BrushPresets.DEFAULT_ID,
+    /** The last drawing (non-eraser) brush, which erasing returns to, also after a restart (QA B-04 O6). */
+    val lastDrawingPreset: String = BrushPresets.DEFAULT_ID,
+    /**
+     * Size, opacity and flow each brush was last used with (B-04), by [BrushPreset.id]. The Classic brushes keep
+     * their size and flow in [brushSizes] and [brushFlows] (as before B-04) and only their opacity here.
+     */
+    val presetMemory: Map<String, BrushMemory> = emptyMap(),
 ) {
     /** The edge the layer strip actually uses: its own once moved, else the side away from the rail. */
     val stripEdge: DockSide
@@ -51,6 +62,25 @@ data class AppSettings(
         flow: Float,
     ): AppSettings = copy(brushFlows = brushFlows + (kind to flow.coerceIn(MIN_FLOW, 1f)))
 
+    /** What [preset] was last used with (its defaults the first time). */
+    fun memoryFor(preset: BrushPreset): BrushMemory {
+        val saved = presetMemory[preset.id]
+        if (!preset.classic) return preset.clamp(saved ?: preset.defaults)
+        return preset.clamp(
+            BrushMemory(sizeFor(preset.kind), saved?.opacity ?: preset.settings.opacity, flowFor(preset.kind)),
+        )
+    }
+
+    /** Remembers [memory] for [preset]; a Classic brush also updates its per-kind size and flow. */
+    fun withBrushMemory(
+        preset: BrushPreset,
+        memory: BrushMemory,
+    ): AppSettings {
+        val m = preset.clamp(memory)
+        val next = copy(presetMemory = presetMemory + (preset.id to m))
+        return if (preset.classic) next.withBrushSize(preset.kind, m.size).withBrushFlow(preset.kind, m.flow) else next
+    }
+
     /** Clamps values that may come from an older or hand-edited settings file. */
     fun sanitized(): AppSettings =
         copy(
@@ -65,6 +95,8 @@ data class AppSettings(
             railOffset = railOffset.coerceIn(0f, 1f),
             stripOffset = stripOffset.coerceIn(0f, 1f),
             brushFlows = brushFlows.mapValues { (_, v) -> v.coerceIn(MIN_FLOW, 1f) },
+            // Unknown ids (a newer version's brushes) are kept as they are, so going back and forth loses nothing.
+            presetMemory = presetMemory.mapValues { (id, m) -> BrushPresets.byId(id)?.clamp(m) ?: m },
         )
 
     companion object {

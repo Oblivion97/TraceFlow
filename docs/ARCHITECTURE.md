@@ -60,6 +60,22 @@ commit agree. Grain is a stroke-level mask: after the stroke is drawn into its o
 draws the tile with DST_OUT through a repeating `BitmapShader` in canvas coordinates, so the grain is fixed
 to the paper under any view matrix. Grained strokes go to the overlay as whole frames (`LiveInfo.textured`).
 
+Brush sets (B-04): the brushes a user picks are data, `BrushPresets` (pure): each `BrushPreset` is a named
+`BrushSettings` (kind, tip, grain, jitter, dynamics with taper, flow, opacity) plus a size range, grouped Sketch / Ink /
+Markers / Erase / Classic. The Classic brushes and the Hard eraser are exactly `BrushSettings(kind)`; the tool rail
+picks them. `AppSettings.brushPreset` and `presetMemory` (size, opacity, flow per brush; the Classic ones keep size
+and flow in the old per-kind maps) bring the brush back after a restart. `BrushDynamics.nibAngle` holds flat tips at
+a fixed angle (calligraphy, chisel markers) unless the pen reports a lean. `BrushPreviews` draws each brush's
+`PresetPreview` stroke in a private `Editor` for the brush list (off the main thread; it shares nothing with the
+open drawing). Whole-frame overlay previews of stamped strokes go through a `StampCache` (QA B-03 O1): the main
+thread queues only the stamps added since the last frame (lock-free); the render thread draws them once into
+ARGB tiles (256 px, 20 px apron, made where the stroke goes) and each frame blits the tiles, the bridge to the
+nib, then grain and opacity, so a frame costs the new stamps, not the stroke. A dropped frame loses nothing (its
+stamps stay queued); a snap rebuild starts a new cache. Memory: `StampCache.scaleFor` picks a scale per canvas so
+tiles over the whole canvas fit 40 MB: full resolution for every preset and trace canvas (≤ 2560 px), ½ or ¼ for
+bigger custom canvases; there is no whole-stroke fallback. Low-flow stamps are weighted by the tip's reach along
+the path (`TipReach`; flat and bristle tips reach less than their diameter), so a flat nib lays down its flow.
+
 ## Transforms (P1-03)
 `Editor.beginTransform(id)` opens a `TransformSession` (source bitmap + start/current `LayerTransform`).
 While open, `composite` draws the source through the live matrix and `TransformController` turns touches

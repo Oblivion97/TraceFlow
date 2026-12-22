@@ -484,6 +484,7 @@ class Editor(
         brushEngine.finish(s)
         snap = null
         liveStroke = null
+        stampCache = null
         if (s.isEmpty()) return
         val r = Rect()
         s.dirty.roundOut(r)
@@ -506,6 +507,7 @@ class Editor(
 
     fun cancelStroke() {
         liveStroke = null
+        stampCache = null
         snap = null
     }
 
@@ -597,7 +599,25 @@ class Editor(
         // be faint ink that appears and then vanishes.
         val ahead = if (s.stamped) emptyList() else predicted
         val tail = if (snap == null) listOfNotNull(rawPoints.lastOrNull()) + ahead else emptyList()
-        return LivePreview.of(s, tail, alpha, width, height)
+        return LivePreview.of(s, tail, alpha, width, height, cache = stampCacheFor(s))
+    }
+
+    /** Stamps already sent to the overlay for the live stroke (O1); see [StampCache]. */
+    private var stampCache: StampCache? = null
+
+    /** The live stroke's overlay stamp cache, if it has one (tests). */
+    internal val liveStampCache: StampCache? get() = stampCache
+
+    /**
+     * Stamped strokes (tips, grain, low flow) keep their stamps in a [StampCache], so a whole-stroke overlay frame
+     * costs only what is new. A rebuilt stroke (hold-to-snap) starts a new cache. Erasers never reach the overlay,
+     * and the airbrush's soft dabs are drawn their own way, so neither uses one.
+     */
+    private fun stampCacheFor(s: LiveStroke): StampCache? {
+        if (!s.stamped || s.eraser || s.brush.kind == BrushKind.AIRBRUSH) return null
+        val c = stampCache
+        if (c != null && c.stroke === s && c.generation == s.generation) return c
+        return StampCache(width, height, s.tipImage, s, s.generation).also { stampCache = it }
     }
 
     /** How much of the live stroke exists, so the overlay can send only what is new. */

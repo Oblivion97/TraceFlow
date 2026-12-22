@@ -72,6 +72,13 @@ data class BrushDynamics(
     val tiltSize: Float = 0f,
     /** How flat stamps get on their side, along the pen's direction (0.6 = 40 % as thick). 0 = round. */
     val tiltFlatten: Float = 0f,
+    /**
+     * A fixed nib (B-04): turned tips (flat, bristle) without a pen lean hold this angle, in degrees, instead
+     * of turning with the direction of travel, so strokes along the nib's edge are thin and across it thick
+     * (calligraphy, chisel markers). Same convention as the direction of travel: 0 = a horizontal stroke meets
+     * the full width. When the pen reports a lean, the lean wins. Null = follow the path (B-03).
+     */
+    val nibAngle: Float? = null,
 ) {
     val hasTaper: Boolean get() = taperIn > 0f || taperOut > 0f
 
