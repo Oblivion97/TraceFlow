@@ -79,8 +79,7 @@ class QaB01FlowViewModelTest {
     fun `flow set without switching brushes survives closing the drawing`() {
         vm.setBrushKind(BrushKind.MARKER)
         vm.setBrushFlow(0.4f)
-        vm.close()
-        ShadowLooper.idleMainLooper()
+        vm.closeAndWait()
         assertEquals(0.4f, stored.flowFor(BrushKind.MARKER), 1e-6f)
         val again = EditorViewModel(app)
         again.newCanvas(128, 128)

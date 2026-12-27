@@ -3,21 +3,22 @@
 A task is done when its acceptance criteria (AC) pass, `./gradlew check` is green, it has a change note in
 `docs/changelog/` and it has been verified independently. Tick the box when done.
 
-## Status (updated 2026-12-17)
+## Status (updated 2026-12-23)
 
 | Area | Done | Open | State |
 |---|---|---|---|
 | Phase 1 — Core canvas and reference layer | 11 / 11 | — | ✅ Complete |
 | Phase 2 — Pen feel and ergonomics | 8 / 8 | — | ✅ Complete |
 | UI-01 — Liquid Glass interface | 1 / 1 | owner device checks | ✅ Tester PASS |
-| Phase 2B — Brushes | 3 / 11 | B-04 … B-11 | 🔨 In progress — B-01…B-03 ✅; B-04 next |
+| Phase 2B — Brushes | 3 / 11 | B-04 … B-11 | 🔨 In progress — B-01…B-03 ✅; B-04 built, QA pending on device |
 | Phase 3 — Pro tools | 0 / 11 | all | ⏳ Not started |
 | Phase 4 — Advanced media and formats | 0 / 7 | all | ⏳ Not started |
 | Phase 5 — Google Drive sync | 0 / 5 | all | ⏳ Not started |
 | Phase 5B — Brainstorming panel (live share to a browser) | 0 / 6 | all | ⏳ Not started |
 | Phase 6 — On-device AI (optional) | 0 / 5 | all | ⏳ Not started (last) |
 
-**Next up:** owner device checks for B-02/B-03 → **B-04 Sketching and inking sets** (`/build B-04`).
+**Next up:** connect the phone and finish **B-04** QA round 2 (`docs/qa/B-04.md`), with the owner device checks for
+B-02/B-03/B-04 → **B-05 Dry painting set** (`/build B-05`).
 
 ### Owner items
 - [x] Commit and push the uncommitted work (Liquid Glass UI-01, B-01 Flow) — pushed in `d9d9afc`.
@@ -34,6 +35,8 @@ A task is done when its acceptance criteria (AC) pass, `./gradlew check` is gree
   under a light pass; light pencil paler; Pen flick thinner; tilt (if the S Pen reports it); latency as B-01.
 - [ ] **B-03** (`docs/qa/B-03.md`): no visible change expected yet (no brush uses a tip); checklist 2, 3, 6, 7, 10,
   11, 14, 17, 18, 22 confirm nothing changed. Tip/grain look and lag (O1) checked with the B-04 presets.
+- [ ] **B-04** (`docs/qa/B-04.md`, D1–D8 with the round 2 changes). Decisions needed: marker overlap across strokes
+  (O2) and the Brush-tip marker's taper (O4).
 - [ ] **UI-01** (`docs/qa/UI-01.md`): S Pen side-button click while hovering opens quick tools on One UI
   (Air command may intercept it); the glass light doesn't shimmer from hand tremor; TalkBack pass
   (`./gradlew :app:connectedDebugAndroidTest`).
@@ -127,10 +130,12 @@ matches Samsung Notes on the S26 Ultra.
   tests green; 1 bug fixed (stray first stamp on flat/bristle). Seeded jitter included. No brush uses a tip yet.
   **Before B-04 ships presets:** O1 — grained strokes redraw the whole stroke every overlay frame (5–9× a classic
   pencil on long strokes); measure on the device and optimise (cached stamp layer / larger textured step).*
-- [ ] **B-04 Sketching and inking sets** ← next — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
+- [ ] **B-04 Sketching and inking sets** — pencils (HB/2B/6B, mechanical, blue), charcoal, chalk, fineliner,
   technical pen, G-pen, brush pen, ballpoint; hard/soft/textured erasers. Old brushes kept as presets.
   Taper (built in B-02, off on every brush) is switched on per preset here — owner decision 2026-12-17:
   brush pen, G-pen, inkers and calligraphy taper; the Classic Pen/Pencil/Marker stay untapered.
+  *Built 2026-12-17 (`docs/changelog/B-04.md`): 45 brushes and the brush list. Tester round 2 **PENDING**
+  (`docs/qa/B-04.md`): JVM tests green, device re-check not run (phone unreachable).*
 - [ ] **B-05 Dry painting set** — round, flat, bristle, gouache, acrylic, palette knife, airbrushes, spray.
 - [ ] **B-06 Brush library UI** — categories, live previews, favourites, recents, search, per-brush memory, Flow slider;
   fast with ~150 brushes (full library coverage in `docs/plans/brushes.md`).

@@ -106,8 +106,7 @@ class PresetViewModelTest {
         vm.setBrushSize(40f)
         vm.setBrushOpacity(0.6f)
         vm.setBrushFlow(0.45f)
-        vm.close()
-        ShadowLooper.idleMainLooper()
+        vm.closeAndWait()
         // A new process: the settings come back from disk.
         val reread = com.traceflow.core.data.SettingsCodec.decode(com.traceflow.core.data.SettingsCodec.encode(stored))
         SettingsStore.get(app).update { reread }
@@ -122,8 +121,7 @@ class PresetViewModelTest {
 
     /** Closes the drawing, reloads the settings as a new process would, and opens a new view model. */
     private fun restart(): EditorViewModel {
-        vm.close()
-        ShadowLooper.idleMainLooper()
+        vm.closeAndWait()
         val reread = com.traceflow.core.data.SettingsCodec.decode(com.traceflow.core.data.SettingsCodec.encode(stored))
         SettingsStore.get(app).update { reread }
         return EditorViewModel(app).also {
